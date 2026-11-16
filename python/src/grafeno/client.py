@@ -7,6 +7,7 @@ from urllib.parse import quote, urlencode
 
 from .errors import IncompatibleError, NotFoundError
 from .accounts import Accounts, AsyncAccounts
+from .cluster import AsyncCluster, Cluster
 from .types import (
     UNSET, About, AlgorithmInfo, DropStats, DumpStats, Health,
     InterchangeFormat, InterchangeStats, NamespaceInfo,
@@ -86,7 +87,7 @@ class _ClientState:
         return self._about is not None and capability in self._about.capabilities
 
 
-class Grafeno(_ClientState, Accounts):
+class Grafeno(_ClientState, Accounts, Cluster):
     """Blocking client for a sequential workflow; supports the with statement."""
 
     def namespace(self, name: str) -> Namespace:
@@ -161,7 +162,7 @@ class Grafeno(_ClientState, Accounts):
         ))
 
 
-class AsyncGrafeno(_ClientState, AsyncAccounts):
+class AsyncGrafeno(_ClientState, AsyncAccounts, AsyncCluster):
     """Awaitable client for one event loop; supports async with."""
 
     def namespace(self, name: str) -> AsyncNamespace:
