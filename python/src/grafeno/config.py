@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, TypeAlias
 
 if TYPE_CHECKING:
+    from .types import SessionTokens
     import httpx
 
 __all__ = ["Consistency", "GrafenoOptions", "default_timeout", "normalize_urls"]
@@ -41,7 +42,7 @@ class GrafenoOptions:
     read_your_writes: bool = True
     spread: bool = False
     session: dict[str, str] | None = None
-    on_session: Callable[[dict[str, Any] | None], None] | None = None
+    on_session: Callable[[SessionTokens | None], None] | None = None
     http_client: Any | None = None
     timeout: Any | None = None
 

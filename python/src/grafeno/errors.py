@@ -144,4 +144,6 @@ def error_for_status(
         cls = ServerError
     else:
         cls = APIError
+    if cls is ToolError:
+        return ToolError(message, details, status=status, code=code)
     return cls(status, code, message, details)
