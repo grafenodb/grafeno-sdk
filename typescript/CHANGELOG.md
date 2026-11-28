@@ -6,6 +6,46 @@ publish workflow refuses a tag whose version has no section. It speaks the
 engine's HTTP API version 1 and works with every engine release from 0.1.0
 (`connect()` and `supports()` tell what each one can do).
 
+## 0.4.0
+
+What the engine added after 0.5.3 (storage, indexing policies, lookups,
+aliases) and the queue of 0.5.3, from the client. Nothing changes for code
+written for 0.3.0: new fields are optional, and engines without them leave
+them out. The new routes have no capability of their own: an engine of
+0.5.3 or earlier answers them with 404.
+
+- `CLIENT_VERSION` is 0.4.0.
+- Storage, for owners: `storage({ namespaces })` (`StorageReport`: tables
+  with their stored, metadata and fragmented bytes, the file, free bytes,
+  `pending` work, `compression`, `dictionaries`, `last_compaction`, and
+  each namespace's records with `namespaces`); `storageMigrations()`,
+  `planStorageMigration(options)`, `runStorageMigration(options)` and
+  `resumeStorageMigration(id)` (`Migration`, `MigrationOptions` with
+  `namespaces`, `encoding`, `reindex`, `verify`, `batch_size`, `retrain`,
+  `indexing`, `fulltext` and `vector_links`); `compactStorage({ maximum,
+  maxSecs })` (`Compaction`).
+- Indexing policies per namespace: `createNamespace(name, { description,
+  language, indexing })` (a description alone, as before, still works),
+  `updateNamespace(name, { description, language, indexing })` and
+  `setIndexing(name, policy)` (`IndexingPolicy`, `IndexingMode`,
+  `IndexKind`, `LabelRule`); `NamespaceInfo.indexing` and `language`;
+  `NodeInput.indexes`, the indexes a node written by `createNode` or
+  `putNode` asks for.
+- `Namespace.indexes()`: `SHOW INDEXES` as objects (`IndexInfo`), with
+  `origin` (`manual`, `auto`) and `uses` on engines that give them.
+- `Namespace.findNodes(input)` and `findAllNodes(input)`: nodes by their
+  properties, sorted and paged with a cursor (`FindInput`,
+  `FindCondition`, `FindPage`).
+- Aliases: `aliases()`, `getAlias(name)`, `setAlias(name, namespace)`
+  (`AliasChange.previous`) and `deleteAlias(name)`.
+- A busy server: `GrafenoError.retryAfter` gives the seconds of a
+  response's `Retry-After`, and the option `busyRetries` sends a request
+  refused as `busy` (503 past the server's queue, from engine 0.5.3) again
+  after that wait, up to that many times (0 by default).
+- The README shows filtered full-text search (`db.searchIndex` with
+  `labels` and `where`) and vector indexes on `@embedding`, which go
+  through `query` and the search methods already there.
+
 ## 0.3.0
 
 Hyperedges, and what engine 0.5 adds to existing answers. Nothing changes

@@ -67,12 +67,12 @@ over the cluster.
 Field names follow the API (snake_case); see
 [the server README](https://github.com/grafenodb/grafeno/blob/main/crates/grafeno-server/README.md) for every endpoint.
 Errors are thrown as `GrafenoError`, with the HTTP `status` and the API's
-`code`.
+`code` (and `retryAfter` when the server said how long to wait).
 
 ## Versions and capabilities (15.3)
 
 The client is the published contract of the HTTP API. It has its own
-version (`CLIENT_VERSION`, 0.3.0) and speaks the API versions in
+version (`CLIENT_VERSION`, 0.4.0) and speaks the API versions in
 `API_VERSIONS` (`[1]`). Before using an engine, check it:
 
 ```ts
@@ -100,10 +100,12 @@ npm run build
 npm test
 ```
 
-The tests start a real engine (`grafeno serve --memory`): the one in
-`GRAFENO_BIN`, else a debug build of the engine checked out next to this
-repository (`../grafeno`, built with `cargo build -p grafeno-server`),
-else `grafeno` from the PATH (see `test/engine.ts`). Releases are tagged
+The tests start a real engine (`grafeno serve`, in memory or over a
+temporary file): the one in `GRAFENO_BIN`, else a debug build of the
+engine checked out next to this repository (`../grafeno`, built with
+`cargo build -p grafeno-server`), else `grafeno` from the PATH (see
+`test/engine.ts`). Tests of what an engine lacks are skipped on it
+(`test/storage.test.ts` needs an engine after 0.5.3). Releases are tagged
 `typescript-v<version>`, and the `publish` workflow publishes
 them to npm; see the repository's README.
 
@@ -187,3 +189,84 @@ participants), `invalidateHyperedge`, `retractHyperedge` and
 back in `hyperedge_refs`; GQ reads and writes them with `MATCH HYPEREDGE`,
 `CREATE HYPEREDGE` and `MERGE HYPEREDGE`.
 
+
+## Indexing policies, lookups and aliases
+
+For engines after 0.5.3. A namespace decides its own indexes: `automatic`
+indexes each label's properties by their first value (a short string, a
+number or a boolean a property index, a long string a full-text index),
+`hybrid` adds rules and exclusions, `manual` indexes only what `CREATE
+INDEX` makes. A write may name the indexes it wants:
+
+```ts
+await grafeno.createNamespace("catalog", {
+  indexing: { mode: "hybrid", exclude: ["secret"], labels: { Book: { properties: { summary: ["fulltext"] } } } },
+});
+await grafeno.setIndexing("catalog", { mode: "manual" }); // or updateNamespace(name, { indexing, description, language })
+await catalog.createNode({ labels: ["Film"], props: { title: "Alien" }, indexes: { title: ["exact"] } });
+for (const index of await catalog.indexes()) console.log(index.name, index.origin, index.uses); // SHOW INDEXES
+```
+
+A new policy keeps the indexes already there and builds none; a storage
+migration with `indexing` builds what it wants for the data already there.
+
+`findNodes` reads nodes as rows of a table: a label, conditions, one
+property to sort by and a page size, with pages that continue right after
+the last node:
+
+```ts
+const page = await people.findNodes({
+  label: "Person",
+  where: { country: "PE", age: { gte: 18, lt: 65 }, name: { prefix: "A" } },
+  order_by: "name",
+  limit: 100,
+});
+const next = await people.findNodes({ label: "Person", where: { country: "PE" }, order_by: "name", after: page.next! });
+for await (const node of people.findAllNodes({ label: "Person", where: { country: "PE" } })) use(node);
+```
+
+An alias stands for one namespace everywhere (`grafeno.namespace("people")`
+too) and moves to another in one commit: build a new version, then switch.
+
+```ts
+await grafeno.setAlias("people", "people_v2"); // {name, namespace, updated_at, previous?}
+await grafeno.aliases();
+await grafeno.deleteAlias("people");
+```
+
+## Storage (owners)
+
+For engines after 0.5.3: what the database takes on disk, migrations of
+its storage (encodings, compression, indexes, policies) and compaction
+while the server serves.
+
+```ts
+const report = await grafeno.storage({ namespaces: true });
+// layout, tables (entries, stored, metadata and fragmented bytes), file_bytes, free_bytes,
+// namespaces, pending work, compression, dictionaries, last_compaction
+const plan = await grafeno.planStorageMigration({ encoding: "compressed", reindex: true, verify: true });
+const done = await grafeno.runStorageMigration({ namespaces: ["catalog"], indexing: { mode: "automatic" } });
+await grafeno.resumeStorageMigration(id);          // an interrupted one, from its checkpoint
+await grafeno.storageMigrations();                 // every migration recorded, with its steps
+const compaction = await grafeno.compactStorage({ maxSecs: 60 }); // {before, after, passes, finished, longest_pass_ms, millis, stopped?}
+```
+
+A migration runs to its end before it answers; a cluster member refuses it
+(migrate a member's file with `grafeno storage apply`, its server stopped).
+
+## A busy server
+
+Past what a server serves at once and its queue, it answers 503 with code
+`busy` and `Retry-After`, before running the request. The error carries
+`retryAfter` (seconds); with `busyRetries`, the client waits that long and
+sends the request again, writes included:
+
+```ts
+const grafeno = new Grafeno({ url, token, busyRetries: 3 });
+```
+
+Filtered full-text search (`CALL db.searchIndex('notes', $q, {labels:
+['Note'], where: {lang: 'en'}})`) and vector indexes on the node
+embeddings (`CREATE VECTOR INDEX docs FOR (d:Doc) ON (d.@embedding)
+OPTIONS {dimension: 768}`, then `searchVector(v, { index: "docs" })`) go
+through `query` and the search methods, from engine 0.5.3.

@@ -13,7 +13,7 @@
  */
 
 /** This client's version (it has its own, apart from the engine's). */
-export const CLIENT_VERSION = "0.3.0";
+export const CLIENT_VERSION = "0.4.0";
 
 /** The versions of the HTTP API this client speaks. */
 export const API_VERSIONS: readonly number[] = [1];
@@ -338,6 +338,12 @@ export interface NodeInput {
   text?: string;
   /** Indexed for vector search; one dimension per namespace. */
   embedding?: number[];
+  /**
+   * Indexes its properties should have, made as `CREATE INDEX` would where
+   * none gives them yet: `{ title: ["exact", "fulltext"] }`. Taken by
+   * `createNode` and `putNode` (engines after 0.5.3); batches ignore it.
+   */
+  indexes?: Record<string, IndexKind[]>;
 }
 
 /** `text` or `embedding` set to `null` removes them. */
@@ -597,6 +603,330 @@ export interface NamespaceInfo {
   /** Microseconds since the epoch. */
   created_at: number;
   description?: string;
+  /** The language its node texts are stemmed in, if any. */
+  language?: string;
+  /**
+   * Its indexing policy (engines after 0.5.3). Absent for a namespace made
+   * by an earlier release, which is manual until a storage migration gives
+   * it one.
+   */
+  indexing?: IndexingPolicy;
+}
+
+/** What a namespace is made with (`createNamespace`). */
+export interface NamespaceOptions {
+  description?: string;
+  /** The language of its node texts: `en` or `es`. */
+  language?: string;
+  /** Its indexing policy; the server's `[indexing] mode` without one. */
+  indexing?: IndexingPolicy;
+}
+
+/** What `updateNamespace` changes: a field left out stays, `null` removes it. */
+export interface NamespacePatch {
+  description?: string | null;
+  /** A new language indexes the node texts again. */
+  language?: string | null;
+  /**
+   * A new policy: the indexes already there stay, and none is built for
+   * the data already there (a storage migration with `indexing` does that).
+   */
+  indexing?: IndexingPolicy;
+}
+
+// Indexing policies
+
+/**
+ * How a namespace decides its indexes: `automatic` indexes each label's
+ * properties by their first value, `hybrid` adds rules and exclusions,
+ * `manual` indexes only what `CREATE INDEX` makes, `default` takes the
+ * server's setting.
+ */
+export type IndexingMode = "default" | "automatic" | "manual" | "hybrid";
+
+/**
+ * What a property may be indexed for: `exact` (equality and prefixes) and
+ * `range` (ranges) are a property index, `fulltext` a full-text index,
+ * `none` nothing (an exclusion, as a rule; never with another kind).
+ */
+export type IndexKind = "exact" | "range" | "fulltext" | "none";
+
+/** The rules of one label in a hybrid policy. */
+export interface LabelRule {
+  /** What each property is indexed for. */
+  properties?: Record<string, IndexKind[]>;
+  /** Properties of this label never indexed automatically. */
+  exclude?: string[];
+}
+
+/**
+ * A namespace's indexing policy. A rule for the label's property wins,
+ * then an exclusion, then a rule for the property in any label, then the
+ * automatic decision. A manual policy has no rules.
+ */
+export interface IndexingPolicy {
+  mode?: IndexingMode;
+  /** Properties never indexed automatically, in any label. */
+  exclude?: string[];
+  /** Rules per label. */
+  labels?: Record<string, LabelRule>;
+  /** Rules for a property in any label. */
+  properties?: Record<string, IndexKind[]>;
+  /** Automatic indexes a label may have at most (32 by default). */
+  max_per_label?: number;
+}
+
+/** An index, as `SHOW INDEXES` lists it (`Namespace.indexes()`). */
+export interface IndexInfo {
+  name: string;
+  /** Several labels joined by `|`. */
+  label: string;
+  /** Several properties joined by `, `. */
+  property: string;
+  unique: boolean;
+  entries: number;
+  fuzzy: boolean;
+  /** `nodes`, `edges` or `hyperedges` (engines with `indexes.advanced`). */
+  on?: string;
+  /** The index of a key constraint. */
+  key?: boolean;
+  /** `value`, `fuzzy`, `fulltext` or `vector`. */
+  kind?: string;
+  /** `online`, or `building` in the background. */
+  state?: string;
+  /** `manual` (`CREATE INDEX` or a write's `indexes`) or `auto` (the policy); engines after 0.5.3. */
+  origin?: "manual" | "auto";
+  /** Reads that used it since the server started; engines after 0.5.3. */
+  uses?: number;
+}
+
+// Lookups
+
+/** Conditions on one property of `findNodes`; several in one object all hold. */
+export interface FindCondition {
+  eq?: unknown;
+  ne?: unknown;
+  lt?: unknown;
+  lte?: unknown;
+  gt?: unknown;
+  gte?: unknown;
+  in?: unknown[];
+  prefix?: string;
+  exists?: boolean;
+}
+
+/** What `findNodes` looks for. */
+export interface FindInput {
+  label?: string;
+  /** Property → a value (equal to it) or conditions (`{ gte: 18, lt: 65 }`). */
+  where?: Record<string, unknown>;
+  /** One property to sort by; without it, node order. */
+  order_by?: string;
+  /** Needs `order_by`. */
+  descending?: boolean;
+  /** 1 to 1000; default 100. */
+  limit?: number;
+  /** The `next` of the previous page. */
+  after?: string;
+}
+
+/** A page of `findNodes`: continue with `after: next` while it is not null. */
+export interface FindPage {
+  items: Node[];
+  next: string | null;
+  /** How the engine read it (the index it used, or a scan). */
+  plan: string;
+}
+
+// Aliases
+
+/** A name that stands for one namespace in every route, GQ and the shell. */
+export interface Alias {
+  name: string;
+  namespace: string;
+  /** When it was last pointed at its namespace, in microseconds since the epoch. */
+  updated_at: number;
+}
+
+/** An alias as `setAlias` left it. */
+export interface AliasChange extends Alias {
+  /** The namespace it pointed at before, when it moved. */
+  previous?: string;
+}
+
+// Storage
+
+/** One table of the database file. */
+export interface TableUsage {
+  name: string;
+  entries: number;
+  /** Keys and values in the leaves. */
+  stored_bytes: number;
+  /** Branch pages and the leaves' own bookkeeping. */
+  metadata_bytes: number;
+  /** Space inside the table's pages that holds nothing. */
+  fragmented_bytes: number;
+  leaf_pages: number;
+  branch_pages: number;
+  tree_height: number;
+}
+
+/** One namespace's records (`storage({ namespaces: true })`). */
+export interface NamespaceUsage {
+  name: string;
+  nodes: number;
+  edges: number;
+  hyperedges: number;
+  /** Bytes of the records' values. */
+  node_bytes: number;
+  edge_bytes: number;
+  hyperedge_bytes: number;
+  texts: number;
+  text_bytes: number;
+  vectors: number;
+  vector_bytes: number;
+  /** Entries of every index of the namespace, and their keys' bytes. */
+  index_entries: number;
+  index_key_bytes: number;
+  /** Change log entries kept, and their bytes. */
+  changes: number;
+  change_bytes: number;
+}
+
+/** Work the storage could do, or a migration that waits. */
+export interface PendingWork {
+  /**
+   * `migration` (paused, in progress, failed), `indexing` (namespaces of
+   * an earlier release without a policy), `train` (namespaces without
+   * compression dictionaries), `compact` (free pages), `pack` (space lost
+   * inside pages).
+   */
+  kind: string;
+  detail: string;
+  /** Bytes it would give back at most, when it is space. */
+  bytes?: number;
+}
+
+/** What a compression dictionary was trained on. */
+export type StoredKind = "node" | "edge" | "hyperedge" | "text" | "change" | "audit" | "replication";
+
+/** A compression dictionary. */
+export interface DictionaryInfo {
+  /** Its id, in hexadecimal. */
+  id: string;
+  /** The namespace (empty for the file's logs). */
+  namespace: string;
+  kind: StoredKind;
+  bytes: number;
+  /** Values it was trained on. */
+  samples: number;
+  /** Microseconds since the epoch. */
+  created_at: number;
+}
+
+/** What an online compaction did (`compactStorage`). */
+export interface Compaction {
+  /** The file's length before and after (`null` in memory). */
+  before: number | null;
+  after: number | null;
+  /** Passes that moved pages. */
+  passes: number;
+  /** Nothing was left to move. */
+  finished: boolean;
+  /** The longest a pass held the database: what a request waited at most. */
+  longest_pass_ms: number;
+  /** The whole run. */
+  millis: number;
+  /** Why it stopped before the end: the time limit, or transactions left open. */
+  stopped?: string;
+}
+
+/** What the database takes on disk (`storage()`, owners). */
+export interface StorageReport {
+  /** The layout version of the file. */
+  layout: number;
+  page_size: number;
+  /** Every table, largest stored first. */
+  tables: TableUsage[];
+  stored_bytes: number;
+  metadata_bytes: number;
+  fragmented_bytes: number;
+  /** Pages in use, as bytes (`null` in memory). */
+  allocated_bytes: number | null;
+  /** The file's size (`null` in memory). */
+  file_bytes: number | null;
+  /** Pages in use by nothing: what a compaction can give back at most (`null` in memory). */
+  free_bytes: number | null;
+  /** Each namespace's records, when asked for. */
+  namespaces?: NamespaceUsage[];
+  pending: PendingWork[];
+  /** Whether writes compress values. */
+  compression: "auto" | "off";
+  dictionaries: DictionaryInfo[];
+  /** The server process's last online compaction: when it ended (microseconds) and what it did. */
+  last_compaction?: [at: number, compaction: Compaction];
+}
+
+/** How records are stored: `json` (every release reads it), `envelope` or `compressed`. */
+export type StorageEncoding = "json" | "envelope" | "compressed";
+
+/** What a storage migration does. */
+export interface MigrationOptions {
+  /** Namespaces to migrate; empty or absent: every one. */
+  namespaces?: string[];
+  /** Rewrite records stored otherwise into this encoding. */
+  encoding?: StorageEncoding;
+  /** Rebuild every index. */
+  reindex?: boolean;
+  /** At the end, check each namespace and that every record reads as before. */
+  verify?: boolean;
+  /** Records per transaction (10,000 when 0 or absent). */
+  batch_size?: number;
+  /** With `compressed`: train new dictionaries even where there are some. */
+  retrain?: boolean;
+  /** Give each namespace this policy, and create the indexes it wants for the data there. */
+  indexing?: IndexingPolicy;
+  /** Build full-text indexes in this format from now on (`entries` is the earlier one). */
+  fulltext?: "postings" | "entries";
+  /** Keep vector neighbor lists in this format, compacting spaces in the other (`ids` is the earlier one). */
+  vector_links?: "numbers" | "ids";
+}
+
+/** Where a migration or a step stands. */
+export type MigrationState = "pending" | "in_progress" | "paused" | "completed" | "failed" | "rollback_required";
+
+/** One step of a migration, and how far it got. */
+export interface MigrationStep {
+  kind: "train" | "index" | "reencode" | "reindex" | "verify";
+  namespace: string;
+  /** Records it is estimated to touch. */
+  estimate: number;
+  state: MigrationState;
+  /** Records rewritten, or indexes rebuilt. */
+  done: number;
+  /** The last key handled (table and id), for resuming. */
+  cursor?: [table: string, id: string];
+  error?: string;
+  /** For a verify step: what the check and the digest said. */
+  result?: string;
+}
+
+/** A storage migration: its plan, its state and what it did. */
+export interface Migration {
+  id: string;
+  options: MigrationOptions;
+  /** The engine version that planned it. */
+  engine: string;
+  layout: number;
+  /** Microseconds since the epoch. */
+  created_at: number;
+  updated_at: number;
+  state: MigrationState;
+  steps: MigrationStep[];
+  /** Per namespace, what it held when the plan was made. */
+  before: { namespace: string; nodes: number; edges: number; hyperedges: number; digest: string }[];
+  /** The file's layout once finished. */
+  layout_after?: number;
 }
 
 export interface NamespaceStats {
@@ -990,6 +1320,14 @@ export interface GrafenoOptions {
   session?: Pick<SessionTokens, "access_token" | "refresh_token">;
   /** Called with new tokens after signing in or renewing, and `null` when the session ends. */
   onSession?: (tokens: SessionTokens | null) => void;
+  /**
+   * How many times a request refused as busy (503 with code `busy`, past
+   * the server's queue) is sent again, after the `Retry-After` it gave
+   * (default 0: the error is thrown at once, with `retryAfter`). The server
+   * refuses such a request before running it, so writes are sent again
+   * safely too.
+   */
+  busyRetries?: number;
 }
 
 /** Options of one GQ statement. */
@@ -1085,13 +1423,22 @@ export class GrafenoError extends Error {
   readonly code: string;
   /** Other fields of the error (`conflicts` of a refused merge). */
   readonly details: Record<string, unknown>;
+  /** Seconds to wait before sending it again, when the server said (`Retry-After`, as on a 503). */
+  readonly retryAfter: number | undefined;
 
-  constructor(status: number, code: string, message: string, details: Record<string, unknown> = {}) {
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    details: Record<string, unknown> = {},
+    retryAfter?: number,
+  ) {
     super(message);
     this.name = "GrafenoError";
     this.status = status;
     this.code = code;
     this.details = details;
+    this.retryAfter = retryAfter;
   }
 }
 
@@ -1106,6 +1453,7 @@ export class Grafeno {
   readonly #readYourWrites: boolean;
   readonly #spread: boolean;
   readonly #fetch: typeof fetch;
+  readonly #busyRetries: number;
   #about: About | undefined;
 
   constructor(options: GrafenoOptions) {
@@ -1118,6 +1466,7 @@ export class Grafeno {
     this.#consistency = options.consistency;
     this.#readYourWrites = options.readYourWrites ?? true;
     this.#spread = options.spread ?? false;
+    this.#busyRetries = Math.max(0, Math.floor(options.busyRetries ?? 0));
     // Browsers refuse `fetch` called as a method of another object
     // ("Illegal invocation"), so the global one is bound to `globalThis`.
     this.#fetch = options.fetch ?? fetch.bind(globalThis);
@@ -1214,9 +1563,14 @@ export class Grafeno {
     return this.request("GET", "/v1/namespaces");
   }
 
-  /** Creates an empty namespace; fails with status 409 (`conflict`) if it exists. */
-  createNamespace(name: string, description?: string): Promise<NamespaceInfo> {
-    return this.request("POST", "/v1/namespaces", { name, description });
+  /**
+   * Creates an empty namespace, with a description or with options
+   * (`language`; `indexing` on engines after 0.5.3); fails with status 409
+   * (`conflict`) if it exists.
+   */
+  createNamespace(name: string, options?: string | NamespaceOptions): Promise<NamespaceInfo> {
+    const rest = typeof options === "string" ? { description: options } : (options ?? {});
+    return this.request("POST", "/v1/namespaces", { name, ...rest });
   }
 
   /** One namespace; fails with status 404 if it does not exist. */
@@ -1229,9 +1583,99 @@ export class Grafeno {
     return this.request("PATCH", `/v1/namespaces/${encodeURIComponent(name)}`, { description });
   }
 
-  /** Deletes a namespace and everything in it. It cannot be undone. */
+  /**
+   * Changes a namespace's description, language or indexing policy: a
+   * field left out stays, `null` removes the description or the language.
+   * A new policy keeps the indexes there and builds none; only properties
+   * it has not seen get indexes.
+   */
+  updateNamespace(name: string, patch: NamespacePatch): Promise<NamespaceInfo> {
+    return this.request("PATCH", `/v1/namespaces/${encodeURIComponent(name)}`, patch);
+  }
+
+  /** Gives a namespace an indexing policy (engines after 0.5.3). */
+  setIndexing(name: string, indexing: IndexingPolicy): Promise<NamespaceInfo> {
+    return this.updateNamespace(name, { indexing });
+  }
+
+  /**
+   * Deletes a namespace and everything in it; refused (409) while aliases
+   * point at it. It cannot be undone.
+   */
   dropNamespace(name: string): Promise<{ nodes: number; edges: number }> {
     return this.request("DELETE", `/v1/namespaces/${encodeURIComponent(name)}`);
+  }
+
+  // Aliases (engines after 0.5.3)
+
+  /** The aliases whose namespace the caller may read. */
+  aliases(): Promise<Alias[]> {
+    return this.request("GET", "/v1/aliases");
+  }
+
+  /** One alias; fails with status 404 if there is none of that name. */
+  getAlias(name: string): Promise<Alias> {
+    return this.request("GET", `/v1/aliases/${encodeURIComponent(name)}`);
+  }
+
+  /**
+   * Points an alias at a namespace, making it or moving it in one commit
+   * (`schema` on the namespace and on the one it leaves). Requests through
+   * the alias see the new namespace from then on.
+   */
+  setAlias(name: string, namespace: string): Promise<AliasChange> {
+    return this.request("PUT", `/v1/aliases/${encodeURIComponent(name)}`, { namespace });
+  }
+
+  /** Removes an alias; its namespace stays. */
+  async deleteAlias(name: string): Promise<void> {
+    await this.request("DELETE", `/v1/aliases/${encodeURIComponent(name)}`);
+  }
+
+  // Storage (owners; engines after 0.5.3)
+
+  /**
+   * What the database takes on disk: tables, the file, free and
+   * fragmented bytes, work pending, compression and its dictionaries, the
+   * last online compaction. With `namespaces`, each namespace's records
+   * (it reads them all).
+   */
+  storage(options: { namespaces?: boolean } = {}): Promise<StorageReport> {
+    return this.request("GET", `/v1/storage${options.namespaces ? "?namespaces=true" : ""}`);
+  }
+
+  /** Every storage migration recorded in the file, with its steps. */
+  storageMigrations(): Promise<Migration[]> {
+    return this.request("GET", "/v1/storage/migrations");
+  }
+
+  /** The plan of a storage migration, without running it. */
+  planStorageMigration(options: MigrationOptions = {}): Promise<Migration> {
+    return this.request("POST", "/v1/storage/migrations", { options, dry_run: true });
+  }
+
+  /**
+   * Plans a storage migration and runs it to its end through the server's
+   * writer, batch by batch, while the server keeps serving; answers when it
+   * ends. Refused on a cluster member.
+   */
+  runStorageMigration(options: MigrationOptions = {}): Promise<Migration> {
+    return this.request("POST", "/v1/storage/migrations", { options });
+  }
+
+  /** Runs an interrupted storage migration to its end, from its checkpoint. */
+  resumeStorageMigration(id: string): Promise<Migration> {
+    return this.request("POST", "/v1/storage/migrations", { resume: id });
+  }
+
+  /**
+   * Compacts the open database file now, pass by pass, giving back the
+   * space deletes freed; requests that come during a pass wait for it.
+   * `maximum` also packs partly filled pages; no pass starts after
+   * `maxSecs` (600 by default).
+   */
+  compactStorage(options: { maximum?: boolean; maxSecs?: number } = {}): Promise<Compaction> {
+    return this.request("POST", "/v1/storage/compact", { maximum: options.maximum, max_secs: options.maxSecs });
   }
 
   /** Who this client is: the server's token, or an account (by key or session) with its grants. */
@@ -1511,9 +1955,31 @@ export class Grafeno {
     return (text ? JSON.parse(text) : undefined) as T;
   }
 
-  /** Sends a request; throws `GrafenoError` unless the response is a success. */
-  /** Sends a request; an expired session is renewed once, and the request sent again. */
+  /**
+   * Sends a request; throws `GrafenoError` unless the response is a
+   * success. A request refused as busy is sent again up to `busyRetries`
+   * times, after the `Retry-After` the server gave (1 to 30 seconds).
+   */
   async #send(
+    method: string,
+    path: string,
+    body?: string,
+    contentType?: string,
+    extra: Record<string, string> = {},
+  ): Promise<Response> {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await this.#sendRenewing(method, path, body, contentType, extra);
+      } catch (error) {
+        if (!(error instanceof GrafenoError) || error.code !== "busy" || attempt >= this.#busyRetries) throw error;
+        const seconds = Math.min(Math.max(error.retryAfter ?? 1, 1), 30);
+        await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
+      }
+    }
+  }
+
+  /** Sends a request; an expired session is renewed once, and the request sent again. */
+  async #sendRenewing(
     method: string,
     path: string,
     body?: string,
@@ -1572,10 +2038,25 @@ export class Grafeno {
         error = undefined;
       }
       const { code, message, ...details } = error ?? {};
-      throw new GrafenoError(response.status, code ?? "http", message ?? (text || response.statusText), details);
+      throw new GrafenoError(
+        response.status,
+        code ?? "http",
+        message ?? (text || response.statusText),
+        details,
+        retryAfter(response.headers.get("retry-after")),
+      );
     }
     return response;
   }
+}
+
+/** The seconds of a `Retry-After` header: a number of them, or an HTTP date. */
+function retryAfter(header: string | null): number | undefined {
+  if (header === null || header.trim() === "") return undefined;
+  const seconds = Number(header);
+  if (Number.isFinite(seconds)) return Math.max(0, seconds);
+  const at = Date.parse(header);
+  return Number.isNaN(at) ? undefined : Math.max(0, Math.ceil((at - Date.now()) / 1000));
 }
 
 function listQuery(options: ListOptions): string {
@@ -1699,6 +2180,38 @@ export class Namespace {
       yield* page.items;
       after = page.next ?? undefined;
     } while (after);
+  }
+
+  /**
+   * Nodes by their properties, as rows of a table (engines after 0.5.3):
+   * a label, conditions (`where: { country: "PE", age: { gte: 18 } }`),
+   * one property to sort by and a page size. Pages continue right after
+   * the last node (`after: page.next`), so they neither skip nor repeat
+   * nodes while others write.
+   */
+  findNodes(input: FindInput = {}): Promise<FindPage> {
+    return this.#call("POST", "/nodes/find", input);
+  }
+
+  /** Every node `findNodes` finds, following the pages. */
+  async *findAllNodes(input: Omit<FindInput, "after"> = {}): AsyncGenerator<Node> {
+    let after: string | undefined;
+    do {
+      const page = await this.findNodes({ ...input, after });
+      yield* page.items;
+      after = page.next ?? undefined;
+    } while (after);
+  }
+
+  /**
+   * The namespace's indexes, as `SHOW INDEXES` lists them: on engines
+   * after 0.5.3 with their `origin` (`manual` or `auto`) and `uses`.
+   */
+  async indexes(): Promise<IndexInfo[]> {
+    const result = await this.query("SHOW INDEXES");
+    return result.rows.map(
+      (row) => Object.fromEntries(result.columns.map((column, at) => [column, row[at]])) as unknown as IndexInfo,
+    );
   }
 
   stats(): Promise<NamespaceStats> {
