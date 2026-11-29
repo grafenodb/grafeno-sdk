@@ -974,6 +974,12 @@ export interface DumpStats {
   edges: number;
   /** Absent when there were none. */
   hyperedges?: number;
+  /**
+   * An import that answered with its records in and finishes in the
+   * background (its indexes built, then dictionaries, compressed values and
+   * a compacted file); engines after 0.6.2.
+   */
+  finishing?: boolean;
 }
 
 /**

@@ -6,6 +6,11 @@ publish workflow refuses a tag whose version has no section. It speaks the
 engine's HTTP API version 1 and works with every engine release from 0.1.0
 (`connect()` and `supports()` tell what each one can do).
 
+## Unreleased
+
+- `DumpStats.finishing`: an import through an engine that answers with its
+  records in and finishes the load in the background says so.
+
 ## 0.4.0
 
 What the engine added after 0.5.3 (storage, indexing policies, lookups,

@@ -247,7 +247,11 @@ test("administration: namespaces, stats, pages, check, export and import", async
   await admin.batch([{ op: "delete_node", id: all[0] }]);
   assert.equal((await admin.stats()).nodes, 4);
   const imported = await grafeno.import(dump);
-  assert.deepEqual(imported, { namespaces: 1, nodes: 5, edges: 1 });
+  // What it moved (newer engines also say it finishes in the background).
+  assert.deepEqual(
+    { namespaces: imported.namespaces, nodes: imported.nodes, edges: imported.edges },
+    { namespaces: 1, nodes: 5, edges: 1 },
+  );
   assert.equal((await admin.stats()).nodes, 5);
   await assert.rejects(grafeno.import("garbage"), { status: 400 });
 
