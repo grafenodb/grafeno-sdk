@@ -13,7 +13,7 @@
  */
 
 /** This client's version (it has its own, apart from the engine's). */
-export const CLIENT_VERSION = "0.4.0";
+export const CLIENT_VERSION = "0.5.0";
 
 /** The versions of the HTTP API this client speaks. */
 export const API_VERSIONS: readonly number[] = [1];
@@ -1180,8 +1180,34 @@ export type Measure =
   | { measure: "date"; days?: number }
   | { measure: "number"; tolerance?: number };
 
-/** How one property compares in a match rule. */
-export type FieldRule = { key: string; weight?: number } & Measure;
+/**
+ * How one property compares in a match rule. A property may be compared
+ * by several measures, each a field with its weight.
+ */
+export type FieldRule = {
+  key: string;
+  /** `weighted`: its share of the score. `fellegi_sunter`: what its bits are multiplied by. */
+  weight?: number;
+  /** `weighted`: added to its similarity. `fellegi_sunter`: bits added when it is compared. */
+  bias?: number;
+  /** `fellegi_sunter`: the similarity from which it agrees (0.92). */
+  agree?: number;
+  /** `fellegi_sunter`: the similarity from which it partly agrees (0.75). */
+  partial?: number;
+  /** `fellegi_sunter`: how often it agrees, partly agrees and disagrees between records of the same thing. */
+  m?: [number, number, number];
+  /** `fellegi_sunter`: the same between records of different things. */
+  u?: [number, number, number];
+  /** `fellegi_sunter`: an equal value weighs by how common it is among the label's nodes. */
+  frequency?: boolean;
+} & Measure;
+
+/**
+ * A blocking pass: the nodes that share every key with the record are its
+ * candidates. A key is a property or functions of one, such as
+ * `phonetic_es(first_word(surname))` or `year(born_on)`.
+ */
+export type BlockingPass = string[] | { keys: string[]; limit?: number };
 
 /** How to tell whether two nodes of a label are the same thing. */
 export interface MatchRule {
@@ -1195,6 +1221,14 @@ export interface MatchRule {
   same?: number;
   /** From this score on: to review (0.75 by default). */
   review?: number;
+  /** How the fields make the score: their similarities by weight (the default), or the probabilistic model. */
+  model?: "weighted" | "fellegi_sunter";
+  /** `fellegi_sunter`: the probability that two nodes taken at random are the same thing (one over the label's nodes by default). */
+  prior?: number;
+  /** Added to the score (`weighted`) or to the match weight in bits (`fellegi_sunter`). */
+  bias?: number;
+  /** Blocking passes: the candidates come from them instead of the indexes on the rule's properties. */
+  blocking?: BlockingPass[];
 }
 
 export interface FieldScore {
@@ -1204,6 +1238,10 @@ export interface FieldScore {
   node: unknown;
   similarity: number;
   weight: number;
+  /** `fellegi_sunter`: how far it agreed. */
+  level?: "agree" | "partial" | "disagree";
+  /** `fellegi_sunter`: the bits it added (negative against a match). */
+  bits?: number;
 }
 
 /** A node compared with a record, and why it scored what it did. */
@@ -1215,6 +1253,41 @@ export interface Match {
   decided_by: string | null;
   fields: FieldScore[];
   neighbors: number | null;
+  /** `fellegi_sunter`: the match weight in bits; the score is `1 / (1 + 2^-bits)`. */
+  bits?: number;
+  /** The blocking passes that found it (their places in the rule). */
+  passes?: number[];
+}
+
+/** How a match rule is trained (`trainMatchRule`). */
+export interface MatchTraining {
+  /** Nodes matched against their candidates, for `m` (200). */
+  sample?: number;
+  /** Pairs of nodes taken at random, for `u` (20 000). */
+  random_pairs?: number;
+  /** Candidates kept for each node of the sample (10). */
+  candidates?: number;
+  /** Nodes read to draw the samples from (200 000; 0 reads all). */
+  scan?: number;
+  /** Rounds of expectation maximization at most (100). */
+  iterations?: number;
+  /** The same seed trains the same rule on the same data (1). */
+  seed?: number;
+  /** Store the trained rule (true). */
+  save?: boolean;
+}
+
+/** A trained rule and what it was trained on. */
+export interface MatchTrainingReport {
+  rule: MatchRule;
+  scanned: number;
+  random_pairs: number;
+  candidate_pairs: number;
+  /** Candidate pairs a strong key said were the same or not. */
+  labelled_pairs: number;
+  /** The share of candidate pairs estimated to be the same thing. */
+  matches: number;
+  iterations: number;
 }
 
 export interface FuzzyHit {
@@ -2580,6 +2653,15 @@ export class Namespace {
 
   async deleteMatchRule(label: string): Promise<void> {
     await this.#call("DELETE", `/match-rules/${encodeURIComponent(label)}`);
+  }
+
+  /**
+   * Trains the match rule of a label for the `fellegi_sunter` model (`u`
+   * from random pairs, `m` by expectation maximization) and stores it
+   * unless `save` is false. Engines from the release after 0.6.2.
+   */
+  trainMatchRule(label: string, options: MatchTraining = {}): Promise<MatchTrainingReport> {
+    return this.#call("POST", `/match-rules/${encodeURIComponent(label)}/train`, options);
   }
 
   /** Nodes that may be this record, by the label's match rule (or `rule`), with reasons. */

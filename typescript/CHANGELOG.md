@@ -6,10 +6,26 @@ publish workflow refuses a tag whose version has no section. It speaks the
 engine's HTTP API version 1 and works with every engine release from 0.1.0
 (`connect()` and `supports()` tell what each one can do).
 
-## Unreleased
+## 0.5.0
 
+The engine's probabilistic record linkage and its import finish, from the
+client. Nothing changes for code written for 0.4.0: new fields are
+optional, and engines without them leave them out; `trainMatchRule` needs
+an engine after 0.6.2 (an older one answers it with 404).
+
+- `CLIENT_VERSION` is 0.5.0.
 - `DumpStats.finishing`: an import through an engine that answers with its
   records in and finishes the load in the background says so.
+- Match rules take the engine's probabilistic model and blocking:
+  `MatchRule.model` (`"weighted"` or `"fellegi_sunter"`), `prior`, `bias`
+  and `blocking` (`BlockingPass`: keys such as
+  `phonetic_es(first_word(surname))` or `year(born_on)`, with a `limit`);
+  `FieldRule.bias`, `agree`, `partial`, `m`, `u` and `frequency`. A
+  `Match` gives `bits` and `passes`, a `FieldScore` its `level` and
+  `bits`. Engines that lack them leave them out.
+- `trainMatchRule(label, options)` (`MatchTraining`,
+  `MatchTrainingReport`): trains a rule for the probabilistic model and
+  stores it unless `save` is false.
 
 ## 0.4.0
 

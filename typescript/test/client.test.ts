@@ -318,6 +318,29 @@ test("memory: names, importance, duplicates, merge and summaries", async () => {
   const [best] = await memory.match("Person", { name: "Ana Garsia" });
   assert.equal(best.node, refs.$ana);
   assert.notEqual(best.decision, "different");
+  // The probabilistic model, blocking and training: engines after 0.6.2
+  // (an older one answers the training with 404 and keeps the rule as
+  // weighted).
+  await memory.setMatchRule({
+    label: "Person",
+    model: "fellegi_sunter",
+    blocking: [["prefix(name, 3)"], { keys: ["name"], limit: 50 }],
+    fields: [{ key: "name", measure: "jaro_winkler", frequency: true }, { key: "name", measure: "phonetic_es", weight: 0.5, bias: -0.5 }],
+  });
+  const trained = await memory.trainMatchRule("Person", { sample: 10, random_pairs: 200 }).catch((error: GrafenoError) => {
+    if (error.status === 404) return null;
+    throw error;
+  });
+  if (trained) {
+    assert.equal(trained.rule.model, "fellegi_sunter");
+    assert.equal(trained.random_pairs, 200);
+    assert.equal(trained.rule.fields?.[0].m?.length, 3);
+    const [scored] = await memory.match("Person", { name: "Ana Garsia" });
+    assert.equal(scored.node, refs.$ana);
+    assert.equal(typeof scored.bits, "number");
+    assert.deepEqual(scored.passes, [0]);
+    assert.ok(scored.fields.every((field) => field.level !== undefined));
+  }
   await memory.deleteMatchRule("Person");
   const extracted = await memory.extract();
   assert.ok(extracted.read >= 3, JSON.stringify(extracted));
