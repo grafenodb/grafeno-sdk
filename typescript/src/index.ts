@@ -511,6 +511,20 @@ export interface RecallInput {
   fusion?: "rank" | "weighted";
   k?: number;
   text_weight?: number;
+  /**
+   * What a memory another one replaced (`supersedes`) has its score
+   * multiplied by: 0.2 by default, 1 to rank it as any other (engine 0.4.0).
+   */
+  superseded_weight?: number;
+  /**
+   * Only the memories anchored in this palace (its name or id), and what is
+   * `around` them (engine 0.7.1).
+   */
+  palace?: string;
+  /** Only the memories anchored in this room: its id, its name with `palace`, or `"palace/room"` (engine 0.7.1). */
+  room?: string;
+  /** Relations from the palace's memories that still count as in it: 1 by default (engine 0.7.1). */
+  around?: number;
 }
 
 export interface Ranking {
@@ -523,7 +537,9 @@ export type Signal =
   | { kind: "text"; rank: number; score: number }
   | { kind: "vector"; rank: number; similarity: number }
   | { kind: "graph"; seed: Id; hops: number }
-  | { kind: "memory"; importance: number; recency: number };
+  | { kind: "memory"; importance: number; recency: number }
+  /** Replaced by these memories (`supersedes`): its score was multiplied by `weight`. */
+  | { kind: "superseded"; by: Id[]; weight: number };
 
 export interface Recalled {
   node: Node;

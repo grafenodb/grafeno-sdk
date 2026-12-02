@@ -6,6 +6,23 @@ publish workflow refuses a tag whose version has no section. It speaks the
 engine's HTTP API version 1 and works with every engine release from 0.1.0
 (`connect()` and `supports()` tell what each one can do).
 
+## 0.5.1
+
+Recall and context kept to a palace or a room, from the client. Nothing
+changes for code written for 0.5.0.
+
+- **Added**: `RecallInput` (and so `ContextInput`) takes `palace`, `room`
+  and `around` (engine 0.7.1): only the memories anchored in that palace
+  or room, and what is that many relations from them. A room is its id,
+  its name with `palace`, or `"palace/room"`.
+- **Added**: `RecallInput.superseded_weight` and the `superseded` signal
+  (engine 0.4.0): a memory another one replaced ranks lower, and says by
+  what.
+- Memory tools run through `callTool(…)` take the engine's new
+  arguments as they are: `remember` with `on_existing` (`"update"`,
+  `"reuse"` or `"fail"`), and the palace tools with a room as
+  `"palace/room"`.
+
 ## 0.5.0
 
 The engine's probabilistic record linkage and its import finish, from the
