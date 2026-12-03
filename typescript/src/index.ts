@@ -1409,6 +1409,11 @@ export interface GrafenoOptions {
   /** A custom `fetch`, for tests or other runtimes. */
   fetch?: typeof fetch;
   /**
+   * Keep this client's requests out of live traversal (`X-Grafeno-Quiet`):
+   * for a viewer whose own reads would hide the walks it came to watch.
+   */
+  quiet?: boolean;
+  /**
    * The tokens of a session signed in before (kept by the application):
    * the client uses its access token and renews it when it expires.
    */
@@ -1495,6 +1500,182 @@ export interface Trace {
   cut: boolean;
 }
 
+/** A refusal of a collaboration tool: an answer, not an error. */
+export interface Refused {
+  ok: false;
+  error: string;
+  [key: string]: unknown;
+}
+
+export interface AgentStartInput {
+  agent_id: string;
+  provider?: string;
+  model?: string;
+  runtime?: string;
+  capabilities?: string[];
+  /** A session to take up again. */
+  session?: string;
+  /** Ready tasks to list (0–50, default 5). */
+  ready?: number;
+  cursor_name?: string;
+}
+
+export interface AgentStart {
+  session: string;
+  held: Record<string, unknown>[];
+  ready: Record<string, unknown>[];
+  events: { waiting: number; [key: string]: unknown };
+  [key: string]: unknown;
+}
+
+export interface ClaimInput {
+  session: string;
+  /** Without it: the best ready task this agent can take. */
+  id?: string;
+  lease_seconds?: number;
+  expected_version?: number;
+  scan?: number;
+}
+
+export interface Claimed {
+  id: string;
+  lease: string;
+  fence: number;
+  expires_at: string | number;
+  [key: string]: unknown;
+}
+
+/** The lease a task call proves it holds. */
+export interface LeaseRef {
+  id: string;
+  lease: string;
+  fence: number;
+}
+
+export interface CheckpointInput extends LeaseRef {
+  summary: string;
+  done?: string[];
+  next?: string[];
+  decisions?: string[];
+  files?: string[];
+  commit?: string;
+  tests?: string[];
+  blockers?: string[];
+}
+
+export interface EndTaskInput extends LeaseRef {
+  how?: "release" | "complete" | "fail" | "block" | "handoff";
+  /** With `handoff`: the agent id. */
+  to?: string;
+  reason?: string;
+  /** The checkpoint to resume from. */
+  checkpoint?: string;
+}
+
+export interface EventsSyncInput {
+  /** Handled up to here; default: the cursor kept under `name`. */
+  cursor?: number;
+  name?: string;
+  /** Types or families: `task`, `task.claimed`, `knowledge`, `agent`. */
+  types?: string[];
+  task?: string;
+  entity?: string;
+  room?: string;
+  changes?: boolean;
+  limit?: number;
+}
+
+export interface EventsSync {
+  cursor: number;
+  changes: { seq: number; type: string; id?: string; v?: number; key?: string; agent?: string; other?: string }[];
+  more?: boolean;
+  gap?: boolean;
+  [key: string]: unknown;
+}
+
+export interface SupersedeInput {
+  id: string;
+  text: string;
+  expected_version?: number;
+  change?: "supersession" | "correction";
+  reason?: string;
+  evidence?: string[];
+  name?: string;
+  label?: string;
+  props?: Props;
+  embedding?: number[];
+}
+
+/** The header that keeps a request out of live traversal. */
+export const QUIET_HEADER = "x-grafeno-quiet";
+
+/** A server-sent event as `Grafeno.stream` yields it. */
+export interface ServerEvent {
+  event: string;
+  id?: string;
+  data: string;
+}
+
+/** The work a batch of walked nodes and edges came from. */
+export interface LiveActivity {
+  /** Unique in the engine's process. */
+  id: number;
+  /** `query`, `tool:recall`, `http:k-hop`… */
+  source: string;
+  /** Who asked, when known. */
+  by?: string;
+}
+
+/**
+ * One step of a walk: a node read or expanded, or an edge followed `from`
+ * the node expanded `to` its other end (the way it was walked, not the
+ * edge's direction).
+ */
+export type LiveEvent = { kind: "node"; id: Id } | { kind: "edge"; id: Id; from: Id; to: Id };
+
+/** Steps of one namespace, in the order they happened. */
+export interface LiveBatch {
+  activity?: LiveActivity;
+  ns: string;
+  events: LiveEvent[];
+}
+
+/** What `Namespace.live` yields: a batch of steps, or how many were lost because the client fell behind. */
+export type LiveMessage = { type: "batch"; batch: LiveBatch } | { type: "lost"; count: number };
+
+export interface LiveOptions {
+  /** Batches the server keeps waiting for a slow client before it drops (and counts) the rest: 1–4096, default 256. */
+  capacity?: number;
+  /** Ends the stream. */
+  signal?: AbortSignal;
+}
+
+/** One entry of the change log. */
+export interface Change {
+  seq: number;
+  op: string;
+  [key: string]: unknown;
+}
+
+/** A page of the change log; continue after `through` (or the last `seq`). */
+export interface ChangePage {
+  changes: Change[];
+  last: number;
+  oldest: number;
+  gap?: boolean;
+  through?: number;
+}
+
+export interface ChangesOptions {
+  since?: number;
+  limit?: number;
+  /**
+   * Only changes carrying these domain events: types or families
+   * (`task`, `knowledge.superseded`); engines with `changes.events`.
+   */
+  events?: string[];
+}
+
 export interface QueryOptions {
   /**
    * A write sent again with the same key (a retry after a lost answer)
@@ -1510,6 +1691,8 @@ export interface QueryOptions {
   split?: "auto" | "on" | "off";
   /** Record how the statement walks the graph: `trace` in the result. */
   trace?: boolean;
+  /** Keep this statement out of live traversal (engines with `live.traversal`). */
+  quiet?: boolean;
 }
 
 /** An error returned by the server (or a network failure, with status 0). */
@@ -1548,6 +1731,7 @@ export class Grafeno {
   readonly #readYourWrites: boolean;
   readonly #spread: boolean;
   readonly #fetch: typeof fetch;
+  readonly #quiet: boolean;
   readonly #busyRetries: number;
   #about: About | undefined;
 
@@ -1565,6 +1749,7 @@ export class Grafeno {
     // Browsers refuse `fetch` called as a method of another object
     // ("Illegal invocation"), so the global one is bound to `globalThis`.
     this.#fetch = options.fetch ?? fetch.bind(globalThis);
+    this.#quiet = options.quiet ?? false;
   }
 
   /** The member this client talks to now. */
@@ -2037,6 +2222,53 @@ export class Grafeno {
     return (await response.json()) as InterchangeStats;
   }
 
+  /**
+   * Opens a stream of server-sent events at `path` and yields them as they
+   * come, until the server ends it or `signal` aborts (the generator then
+   * returns). Used by `Namespace.live`.
+   */
+  async *stream(
+    path: string,
+    options: { signal?: AbortSignal; headers?: Record<string, string> } = {},
+  ): AsyncGenerator<ServerEvent> {
+    const { signal } = options;
+    let response: Response;
+    try {
+      response = await this.#send("GET", path, undefined, undefined, { accept: "text/event-stream", ...options.headers }, signal);
+    } catch (error) {
+      if (signal?.aborted) return;
+      throw error;
+    }
+    if (!response.body) return;
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    const stop = () => void reader.cancel().catch(() => undefined);
+    signal?.addEventListener("abort", stop, { once: true });
+    let buffer = "";
+    try {
+      for (;;) {
+        let chunk: ReadableStreamReadResult<string>;
+        try {
+          chunk = await reader.read();
+        } catch (error) {
+          if (signal?.aborted) return;
+          throw error;
+        }
+        if (chunk.done) return;
+        buffer += chunk.value.replace(/\r\n?/g, "\n");
+        let end: number;
+        while ((end = buffer.indexOf("\n\n")) >= 0) {
+          const block = buffer.slice(0, end);
+          buffer = buffer.slice(end + 2);
+          const event = parseEvent(block);
+          if (event) yield event;
+        }
+      }
+    } finally {
+      signal?.removeEventListener("abort", stop);
+      stop();
+    }
+  }
+
   /** Sends a request and parses the JSON response. */
   async request<T>(method: string, path: string, body?: unknown, extra: Record<string, string> = {}): Promise<T> {
     const response = await this.#send(
@@ -2061,10 +2293,11 @@ export class Grafeno {
     body?: string,
     contentType?: string,
     extra: Record<string, string> = {},
+    signal?: AbortSignal,
   ): Promise<Response> {
     for (let attempt = 0; ; attempt++) {
       try {
-        return await this.#sendRenewing(method, path, body, contentType, extra);
+        return await this.#sendRenewing(method, path, body, contentType, extra, signal);
       } catch (error) {
         if (!(error instanceof GrafenoError) || error.code !== "busy" || attempt >= this.#busyRetries) throw error;
         const seconds = Math.min(Math.max(error.retryAfter ?? 1, 1), 30);
@@ -2080,13 +2313,14 @@ export class Grafeno {
     body?: string,
     contentType?: string,
     extra: Record<string, string> = {},
+    signal?: AbortSignal,
   ): Promise<Response> {
     try {
-      return await this.#sendOnce(method, path, body, contentType, extra);
+      return await this.#sendOnce(method, path, body, contentType, extra, signal);
     } catch (error) {
       if (error instanceof GrafenoError && error.code === "session_expired" && this.#refresh && !path.startsWith("/v1/auth/")) {
         await this.refreshSession();
-        return this.#sendOnce(method, path, body, contentType, extra);
+        return this.#sendOnce(method, path, body, contentType, extra, signal);
       }
       throw error;
     }
@@ -2098,12 +2332,14 @@ export class Grafeno {
     body?: string,
     contentType?: string,
     extra: Record<string, string> = {},
+    signal?: AbortSignal,
   ): Promise<Response> {
     const headers: Record<string, string> = {};
     if (body !== undefined && contentType) headers["content-type"] = contentType;
     if (this.#token) headers.authorization = `Bearer ${this.#token}`;
     if (this.#consistency) headers["x-grafeno-consistency"] = this.#consistency;
     if (this.#readYourWrites && this.#position > 0) headers["x-grafeno-after"] = String(this.#position);
+    if (this.#quiet) headers[QUIET_HEADER] = "1";
     Object.assign(headers, extra);
     // The member in use first (the next one when spreading), then the
     // others in turn.
@@ -2113,9 +2349,10 @@ export class Grafeno {
     for (let step = 0; step < this.#urls.length && response === undefined; step++) {
       const at = (this.#current + step) % this.#urls.length;
       try {
-        response = await this.#fetch(this.#urls[at] + path, { method, headers, body });
+        response = await this.#fetch(this.#urls[at] + path, { method, headers, body, signal });
         this.#current = at;
       } catch (error) {
+        if (signal?.aborted) throw signal.reason;
         failures.push(`${this.#urls[at]}: ${String(error)}`);
       }
     }
@@ -2331,8 +2568,9 @@ export class Namespace {
   // Memory tools (the `tools` capability)
 
   /** The memory tools the caller may run here: those that write only with a right to write. */
-  async tools(): Promise<ToolInfo[]> {
-    return (await this.#call<{ tools: ToolInfo[] }>("GET", "/tools")).tools;
+  async tools(options: { profile?: string[] } = {}): Promise<ToolInfo[]> {
+    const profile = options.profile?.length ? `?${new URLSearchParams({ profile: options.profile.join(",") })}` : "";
+    return (await this.#call<{ tools: ToolInfo[] }>("GET", `/tools${profile}`)).tools;
   }
 
   /**
@@ -2559,6 +2797,7 @@ export class Namespace {
     if (options.idempotencyKey !== undefined) extra["idempotency-key"] = options.idempotencyKey;
     if (options.consistency !== undefined) extra["x-grafeno-consistency"] = options.consistency;
     if (options.split !== undefined) extra["x-grafeno-split"] = options.split;
+    if (options.quiet) extra[QUIET_HEADER] = "1";
     const body: Record<string, unknown> = { query, params };
     if (options.trace) body.trace = true;
     return this.#client.request("POST", this.#base + "/query", body, extra);
@@ -2581,6 +2820,86 @@ export class Namespace {
    */
   events(name: string, options: { since?: number; limit?: number } = {}): Promise<EventPage> {
     return this.#call("GET", `/events/${encodeURIComponent(name)}${queryString(options)}`);
+  }
+
+  /**
+   * The change log after `since`: writes in order, with the domain events
+   * they carry. With `events`, only changes carrying those (engines with
+   * `changes.events`).
+   */
+  changes(options: ChangesOptions = {}): Promise<ChangePage> {
+    return this.#call(
+      "GET",
+      `/changes${queryString({ since: options.since, limit: options.limit, events: options.events?.join(",") })}`,
+    );
+  }
+
+  /**
+   * The nodes and edges reads walk in this namespace (queries, tools,
+   * traversals), as they walk them (engines with `live.traversal`; needs
+   * `read` and `schema` here). Nothing is stored: a walk nobody watches is
+   * gone. Ends when `signal` aborts.
+   *
+   * ```ts
+   * for await (const message of ns.live({ signal })) {
+   *   if (message.type === "batch") draw(message.batch.events);
+   * }
+   * ```
+   */
+  async *live(options: LiveOptions = {}): AsyncGenerator<LiveMessage> {
+    const path = `${this.#base}/live${queryString({ capacity: options.capacity })}`;
+    for await (const event of this.#client.stream(path, { signal: options.signal })) {
+      if (event.event === "batch") yield { type: "batch", batch: JSON.parse(event.data) as LiveBatch };
+      else if (event.event === "lost") yield { type: "lost", count: (JSON.parse(event.data) as { count: number }).count };
+    }
+  }
+
+  // Collaboration (the `collaboration` capability). Refusals are answers
+  // (`{ok: false, error}`), not errors: check `ok` where the guide says so.
+
+  /** Registers (or resumes) an agent: the tasks it holds, the ready ones, the events waiting. */
+  agentStart(input: AgentStartInput): Promise<AgentStart> {
+    return this.tool("agent_start", { ...input });
+  }
+
+  /** Reserves a task (without `id`: the best ready one); one holder at a time. */
+  claimTask(input: ClaimInput): Promise<Claimed | Refused> {
+    return this.tool("task_claim", { ...input });
+  }
+
+  /** Extends a lease before it expires; `start` marks the task in progress. */
+  renewTask(input: LeaseRef & { lease_seconds?: number; start?: boolean }): Promise<Claimed | Refused> {
+    return this.tool("task_renew", { ...input });
+  }
+
+  /** Saves where a held task stands: enough for another agent to go on from it alone. */
+  checkpointTask(input: CheckpointInput): Promise<{ checkpoint: string; [key: string]: unknown } | Refused> {
+    return this.tool("task_checkpoint", { ...input });
+  }
+
+  /** A task to take up: the task, its latest checkpoint and its last events. */
+  resumeTask(input: { id: string; known_checkpoint?: string; history?: number }): Promise<Record<string, unknown>> {
+    return this.tool("task_resume", { ...input });
+  }
+
+  /** Ends a lease: release, complete, fail, block or hand off. */
+  endTask(input: EndTaskInput): Promise<Record<string, unknown> | Refused> {
+    return this.tool("task_end", { ...input });
+  }
+
+  /** What happened since a cursor, oldest first; pass the cursor back once handled. */
+  eventsSync(input: EventsSyncInput = {}): Promise<EventsSync> {
+    return this.tool("events_sync", { ...input });
+  }
+
+  /** A memory with its version, history and open contradictions. */
+  knowledgeGet(input: { id: string; line?: boolean }): Promise<Record<string, unknown>> {
+    return this.tool("knowledge_get", { ...input });
+  }
+
+  /** Replaces a memory with a new version (refused if it changed since `expected_version`). */
+  knowledgeSupersede(input: SupersedeInput): Promise<Record<string, unknown> | Refused> {
+    return this.tool("knowledge_supersede", { ...input });
   }
 
   /** Applies every operation in one transaction: all of them or none. */
@@ -2738,6 +3057,25 @@ export class Namespace {
   summarize(input: SummaryInput): Promise<{ id: Id }> {
     return this.#call("POST", "/summaries", input);
   }
+}
+
+/** One server-sent event block (`event:`, `id:`, `data:` lines), or null for a comment. */
+function parseEvent(block: string): ServerEvent | null {
+  let event = "message";
+  let id: string | undefined;
+  const data: string[] = [];
+  for (const line of block.split("\n")) {
+    if (line === "" || line.startsWith(":")) continue;
+    const colon = line.indexOf(":");
+    const field = colon < 0 ? line : line.slice(0, colon);
+    let value = colon < 0 ? "" : line.slice(colon + 1);
+    if (value.startsWith(" ")) value = value.slice(1);
+    if (field === "event") event = value;
+    else if (field === "id") id = value;
+    else if (field === "data") data.push(value);
+  }
+  if (data.length === 0) return null;
+  return { event, id, data: data.join("\n") };
 }
 
 function queryString(values: Record<string, string | number | boolean | undefined>): string {

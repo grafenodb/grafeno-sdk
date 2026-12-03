@@ -6,6 +6,33 @@ publish workflow refuses a tag whose version has no section. It speaks the
 engine's HTTP API version 1 and works with every engine release from 0.1.0
 (`connect()` and `supports()` tell what each one can do).
 
+## Unreleased
+
+Live traversal and collaborative memory from the client. Nothing changes
+for code written for 0.5.1.
+
+- **Added**: `Namespace.live({ capacity, signal })` (engines with
+  `live.traversal`): the nodes and edges reads walk in the namespace, as
+  they walk them, as an async generator of `{type: "batch", batch}` (each
+  batch names its `activity`: `query`, `tool:recall`, `http:k-hop`…, and
+  who asked) and `{type: "lost", count}`. The engine stores none of it.
+  Needs `read` and `schema` in the namespace.
+- **Added**: `quiet` on `GrafenoOptions` and `QueryOptions`, and
+  `QUIET_HEADER`: requests left out of live traversal (a viewer's own
+  reads).
+- **Added**: `Grafeno.stream(path, { signal, headers })`, the
+  server-sent events reader `live` uses.
+- **Added**: `Namespace.changes({ since, limit, events })`, the change
+  log, with `events` (engines with `changes.events`) to keep only changes
+  carrying those domain events.
+- **Added**: `tools({ profile })` (engines with `tools.profiles`): the
+  tools of some profiles only (`core`, `worker`, `collaboration`…).
+- **Added**: typed helpers for the collaboration tools (engines with
+  `collaboration`): `agentStart`, `claimTask`, `renewTask`,
+  `checkpointTask`, `resumeTask`, `endTask`, `eventsSync`,
+  `knowledgeGet`, `knowledgeSupersede`. A refusal is an answer
+  (`{ok: false, error}`), as the engine gives it, not an exception.
+
 ## 0.5.1
 
 Recall and context kept to a palace or a room, from the client. Nothing

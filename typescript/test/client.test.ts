@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 
-import { type Conflict, Grafeno, GrafenoError } from "../src/index.ts";
+import { type Conflict, Grafeno, GrafenoError, type LiveBatch } from "../src/index.ts";
 import { engineBinary } from "./engine.ts";
 
 const binary = engineBinary;
@@ -614,4 +614,77 @@ test("a superseded memory says so in a context", async (t) => {
   assert.match(context.rendered, /superseded by Weekly invoices/);
   const current = context.items.find((item) => item.node === refs.$new)!;
   assert.equal(current.superseded_by, undefined);
+});
+
+test("live traversal: a query's walk streams to a watcher, a quiet one does not", async (t) => {
+  const grafeno = new Grafeno({ url, token });
+  await grafeno.connect();
+  if (!grafeno.supports("live.traversal")) {
+    t.skip("the engine has no live traversal");
+    return;
+  }
+  const ns = grafeno.namespace("walked");
+  const quiet = new Grafeno({ url, token, quiet: true }).namespace("walked");
+  await ns.query("CREATE (:P {name: 'a'})-[:K]->(:P {name: 'b'})-[:K]->(:P {name: 'c'})");
+  const stop = new AbortController();
+  const seen: LiveBatch[] = [];
+  let ended = false;
+  const watching = (async () => {
+    for await (const message of ns.live({ signal: stop.signal })) {
+      if (message.type === "batch") seen.push(message.batch);
+    }
+    ended = true;
+  })();
+  // The stream is open once the server counts it: wait for a first walk.
+  const walk = "MATCH (:P {name: 'a'})-[:K]->(b)-[:K]->(c) RETURN c.name";
+  for (let i = 0; i < 50 && !seen.some((b) => b.activity?.source === "query"); i++) {
+    await quiet.query(walk);
+    await quiet.query(walk, {}, { quiet: true });
+    await ns.query(walk);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  const query = seen.filter((b) => b.activity?.source === "query");
+  assert.ok(query.length > 0, "the query's walk arrived");
+  assert.equal(query[0].ns, "walked");
+  assert.ok(query.flatMap((b) => b.events).some((e) => e.kind === "edge"));
+  // Every walk that arrived came from the client that is not quiet.
+  assert.ok(seen.every((b) => b.activity?.source === "query"), JSON.stringify(seen.map((b) => b.activity)));
+  stop.abort();
+  await watching;
+  assert.ok(ended, "aborting ends the stream");
+});
+
+test("collaboration: profiles, typed task helpers and the events feed", async (t) => {
+  const grafeno = new Grafeno({ url, token });
+  await grafeno.connect();
+  if (!grafeno.supports("collaboration")) {
+    t.skip("the engine has no collaboration tools");
+    return;
+  }
+  const team = grafeno.namespace("team");
+  const worker = (await team.tools({ profile: ["worker"] })).map((tool) => tool.name);
+  assert.ok(worker.includes("task_claim"));
+  assert.ok(!worker.includes("query"));
+  await team.tool("task_create", { id: "task-001", title: "Add the orders endpoint" });
+  const backend = await team.agentStart({ agent_id: "backend" });
+  const frontend = await team.agentStart({ agent_id: "frontend" });
+  const lease = await team.claimTask({ id: "task-001", session: backend.session });
+  assert.ok("lease" in lease, JSON.stringify(lease));
+  const refused = await team.claimTask({ id: "task-001", session: frontend.session });
+  assert.equal(refused.ok, false);
+  const held = { id: "task-001", lease: lease.lease, fence: lease.fence };
+  const checkpoint = await team.checkpointTask({ ...held, summary: "Route written; tests left", next: ["tests"] });
+  assert.ok(!("ok" in checkpoint && checkpoint.ok === false), JSON.stringify(checkpoint));
+  await team.endTask({ ...held, how: "complete" });
+  const late = await team.renewTask(held);
+  assert.equal((late as { ok?: boolean }).ok, false);
+  const events = await team.eventsSync({ name: "reader", task: "task-001" });
+  assert.deepEqual(
+    events.changes.map((change) => change.type),
+    ["task.created", "task.claimed", "task.checkpointed", "task.completed"],
+  );
+  if (grafeno.supports("changes.events")) {
+    const claimed = await team.changes({ events: ["task.claimed"] });
+    assert.equal(claimed.changes.length, 1);
+  }
 });

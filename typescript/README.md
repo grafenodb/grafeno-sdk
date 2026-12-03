@@ -254,6 +254,46 @@ const compaction = await grafeno.compactStorage({ maxSecs: 60 }); // {before, af
 A migration runs to its end before it answers; a cluster member refuses it
 (migrate a member's file with `grafeno storage apply`, its server stopped).
 
+## Live traversal
+
+On engines with `live.traversal`, `live()` streams what reads walk in a
+namespace (queries, memory tools, traversals, from any client) as they
+walk it; the engine keeps none of it. It needs `read` and `schema` there.
+
+```ts
+const stop = new AbortController();
+for await (const message of client.namespace("team").live({ signal: stop.signal })) {
+  if (message.type === "lost") console.warn(`fell behind: ${message.count} steps lost`);
+  else for (const step of message.batch.events) light(step, message.batch.activity?.source);
+}
+```
+
+A client created with `quiet: true` (or a query with `{ quiet: true }`)
+is left out of the stream: a viewer reading the names of what it draws
+does not watch itself.
+
+## Collaboration
+
+On engines with `collaboration`, agents share one memory through tools;
+the client types the ones an agent uses most. A refusal is an answer
+with `ok: false`, not an exception.
+
+```ts
+const team = client.namespace("team");
+const me = await team.agentStart({ agent_id: "backend" });
+const lease = await team.claimTask({ session: me.session, id: "task-001" });
+if ("lease" in lease) {
+  const held = { id: lease.id, lease: lease.lease, fence: lease.fence };
+  await team.checkpointTask({ ...held, summary: "Route written; tests left", next: ["tests"] });
+  await team.endTask({ ...held, how: "complete" });
+}
+const { cursor, changes } = await team.eventsSync({ name: "backend", types: ["task"] });
+```
+
+`tools({ profile: ["worker"] })` lists only an agent's tools, and
+`changes({ events: ["task.claimed"] })` only the changes carrying those
+events.
+
 ## A busy server
 
 Past what a server serves at once and its queue, it answers 503 with code
