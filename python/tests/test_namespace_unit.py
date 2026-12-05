@@ -166,3 +166,14 @@ def test_node_ids_are_stable_and_upserts_go_in_batches():
     batches.clear()
     assert asyncio.run(run_async()) == 3
     assert [len(ops) for ops in batches] == [2, 1]
+
+
+def test_value_conditions_speak_the_wire_names():
+    from grafeno import ValueCondition, VectorFilter
+
+    wire = VectorFilter(
+        labels=["Chunk"], where_={"page": ValueCondition(gte=10, lte=20), "lang": ValueCondition(in_=["es"])},
+    ).to_dict()
+    assert wire == {"labels": ["Chunk"], "where": {"page": {"gte": 10, "lte": 20}, "lang": {"in": ["es"]}}}
+    back = VectorFilter.from_dict(wire)
+    assert back.where_["lang"].in_ == ["es"]

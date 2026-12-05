@@ -77,6 +77,8 @@ _ALIASES: dict[str, str] = {
     "input_schema": "inputSchema",
     "structured_content": "structuredContent",
     "is_error": "isError",
+    "where_": "where",
+    "in_": "in",
 }
 _REVERSE_ALIASES = {v: k for k, v in _ALIASES.items()}
 
@@ -494,9 +496,30 @@ class TextSearchOptions(Model):
 
 
 @dataclass(kw_only=True)
+class ValueCondition(Model):
+    """Conditions on a property's value, each of those given must hold:
+    `gt`, `gte`, `lt`, `lte` compare numbers with numbers and strings with
+    strings (ISO dates compare as dates); `ne` and `in_` (`in` on the wire)
+    compare values. A missing value meets none; a list meets them when one
+    of its values does."""
+
+    gt: Any = UNSET
+    gte: Any = UNSET
+    lt: Any = UNSET
+    lte: Any = UNSET
+    ne: Any = UNSET
+    in_: list[Any] = UNSET
+
+
+@dataclass(kw_only=True)
 class VectorFilter(Model):
+    """Kept during a vector search's walk: any of `labels`, each of `props`
+    with its value, and each property of `where_` (`where` on the wire)
+    meeting its condition (engines after 0.7.1)."""
+
     labels: list[str] = UNSET
     props: Props = UNSET
+    where_: dict[str, ValueCondition] = UNSET
 
 
 @dataclass(kw_only=True)
@@ -1448,6 +1471,7 @@ __all__ = [
     "Hit",
     "Fragment",
     "TextSearchOptions",
+    "ValueCondition",
     "VectorFilter",
     "VectorSearchOptions",
     "SearchInput",

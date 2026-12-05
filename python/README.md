@@ -72,8 +72,11 @@ with Grafeno(url="http://127.0.0.1:7810", token="your-token") as client:
 ```
 
 `search_vector` walks the namespace's vectors (or a vector index named by
-`index`) keeping only nodes that pass `filter`; a hit is the node's id and
-its score, and `read_many` reads the nodes and their texts in one request.
+`index`) keeping only nodes that pass `filter`: `labels`, exact `props`, and
+on engines after 0.7.1 conditions on values, such as
+`{"where": {"page": {"gte": 10, "lte": 20}, "lang": {"in": ["es", "en"]}}}`.
+A hit is the node's id and its score, and `read_many` reads the nodes and
+their texts in one request.
 `search` runs text, vector or hybrid search, as its `mode` says.
 
 ## Client options

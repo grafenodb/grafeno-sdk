@@ -11,6 +11,11 @@ engine's HTTP API version 1 and works with every engine release from 0.1.0
 Live traversal and collaborative memory from the client. Nothing changes
 for code written for 0.5.1.
 
+- **Added**: `VectorFilter.where` (`ValueCondition`: `gt`, `gte`, `lt`,
+  `lte`, `ne`, `in`): vector and full-text searches keep nodes by ranges
+  and sets of property values (`{ page: { gte: 10, lte: 20 } }`), on
+  engines after 0.7.1.
+
 - **Added**: `Namespace.live({ capacity, signal })` (engines with
   `live.traversal`): the nodes and edges reads walk in the namespace, as
   they walk them, as an async generator of `{type: "batch", batch}` (each

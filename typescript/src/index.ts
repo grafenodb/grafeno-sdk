@@ -417,12 +417,33 @@ export interface TextSearchOptions {
 
 export type SearchMode = "text" | "vector" | "hybrid";
 
+/**
+ * Conditions on a property's value, each of those given must hold: `gt`,
+ * `gte`, `lt`, `lte` compare numbers with numbers and strings with strings
+ * (ISO dates compare as dates); `ne` and `in` compare values. A missing
+ * value meets none; a list meets them when one of its values does.
+ */
+export interface ValueCondition {
+  gt?: number | string | boolean;
+  gte?: number | string | boolean;
+  lt?: number | string | boolean;
+  lte?: number | string | boolean;
+  ne?: number | string | boolean;
+  in?: (number | string | boolean)[];
+}
+
 /** Kept during a vector search's walk (engines with `search.vector.indexes`). */
 export interface VectorFilter {
   /** Any of these labels. */
   labels?: string[];
   /** Each of these properties with this value. */
   props?: Record<string, unknown>;
+  /**
+   * Each of these properties with a value that meets its condition
+   * (`{ page: { gte: 10, lte: 20 } }`). Engines after 0.7.1; an older one
+   * refuses nothing and ignores it.
+   */
+  where?: Record<string, ValueCondition>;
 }
 
 export interface VectorSearchOptions {
