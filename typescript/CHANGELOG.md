@@ -6,20 +6,20 @@ publish workflow refuses a tag whose version has no section. It speaks the
 engine's HTTP API version 1 and works with every engine release from 0.1.0
 (`connect()` and `supports()` tell what each one can do).
 
-## Unreleased
+## 0.6.0 (2026-12-05)
 
-Live traversal and collaborative memory from the client. Nothing changes
-for code written for 0.5.1.
+Live traversal, collaborative memory and the vector store of engine
+0.8.0 from the client. Nothing changes for code written for 0.5.1; the
+new calls need an engine with their capability.
 
 - **Added**: `VectorFilter.where` (`ValueCondition`: `gt`, `gte`, `lt`,
   `lte`, `ne`, `in`): vector and full-text searches keep nodes by ranges
   and sets of property values (`{ page: { gte: 10, lte: 20 } }`), on
-  engines after 0.7.1.
+  engines from 0.8.0.
 - **Added**: `packEmbedding(vector)`: an embedding as base64 of its
-  little-endian 32-bit floats, which engines with `vectors.base64` (after
-  0.7.1) take in a node's `embedding`, `searchVector` and `recall`; much
+  little-endian 32-bit floats, which engines with `vectors.base64` (from
+  0.8.0) take in a node's `embedding`, `searchVector` and `recall`; much
   faster to send than numbers in JSON when loading many.
-
 - **Added**: `Namespace.live({ capacity, signal })` (engines with
   `live.traversal`): the nodes and edges reads walk in the namespace, as
   they walk them, as an async generator of `{type: "batch", batch}` (each

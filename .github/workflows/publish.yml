@@ -3,7 +3,7 @@
 # and packages get provenance. Each SDK has its own job, run only for its
 # own tags:
 #   typescript-v<version>  ->  @grafenodb/client on npm
-#   python-v<version>      ->  grafeno on PyPI
+#   python-v<version>      ->  grafenodb on PyPI
 # The tag must name the version in the SDK's package, which must have a
 # section in the SDK's CHANGELOG.md, and the SDK is tested again (its own
 # workflow) before anything is published.
