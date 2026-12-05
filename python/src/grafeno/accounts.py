@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import Any, Literal
+from typing import Any, Literal, cast
 from urllib.parse import quote, urlencode
 
 from .transport import AsyncTransport, Transport
@@ -34,7 +34,7 @@ class Accounts(Transport):
     """Blocking account and authorization methods for Grafeno."""
 
     def whoami(self) -> dict[str, Any]:
-        return self.request("GET", "/v1/whoami")
+        return cast(dict[str, Any], self.request("GET", "/v1/whoami"))
 
     def auth_status(self) -> AuthStatus:
         return AuthStatus.from_dict(self.request("GET", "/v1/auth/status"))
@@ -164,7 +164,7 @@ class AsyncAccounts(AsyncTransport):
     """Asynchronous account and authorization methods for Grafeno."""
 
     async def whoami(self) -> dict[str, Any]:
-        return await self.request("GET", "/v1/whoami")
+        return cast(dict[str, Any], await self.request("GET", "/v1/whoami"))
 
     async def auth_status(self) -> AuthStatus:
         return AuthStatus.from_dict(await self.request("GET", "/v1/auth/status"))

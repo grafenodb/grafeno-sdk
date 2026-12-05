@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import quote, urlencode
 
 from .errors import IncompatibleError, NotFoundError
@@ -111,7 +111,7 @@ class Grafeno(_ClientState, Accounts, Cluster):
         return _compatible(self.about())
 
     def settings(self) -> dict[str, Any]:
-        return self.request("GET", "/v1/settings")
+        return cast(dict[str, Any], self.request("GET", "/v1/settings"))
 
     def namespaces(self) -> list[NamespaceInfo]:
         return [NamespaceInfo.from_dict(item) for item in self.request("GET", "/v1/namespaces")]
@@ -136,10 +136,10 @@ class Grafeno(_ClientState, Accounts, Cluster):
         return [AlgorithmInfo.from_dict(item) for item in self.request("GET", "/v1/algorithms")]
 
     def backup(self) -> bytes:
-        return self.request_raw("GET", "/v1/backup", response_type="bytes")
+        return cast(bytes, self.request_raw("GET", "/v1/backup", response_type="bytes"))
 
     def export(self, namespaces: Sequence[str] = ()) -> str:
-        return self.request_raw("GET", _export_path(namespaces), response_type="text")
+        return cast(str, self.request_raw("GET", _export_path(namespaces), response_type="text"))
 
     def import_(self, dump: str | bytes, *, bulk: bool = False) -> DumpStats:
         path = "/v1/import?bulk=true" if bulk else "/v1/import"
@@ -148,9 +148,9 @@ class Grafeno(_ClientState, Accounts, Cluster):
         ))
 
     def export_as(self, namespace: str, format: InterchangeFormat) -> str:
-        return self.request_raw(
+        return cast(str, self.request_raw(
             "GET", _interchange_path(namespace, format, "export"), response_type="text",
-        )
+        ))
 
     def import_as(
         self, namespace: str, format: InterchangeFormat, text: str | bytes,
@@ -186,7 +186,7 @@ class AsyncGrafeno(_ClientState, AsyncAccounts, AsyncCluster):
         return _compatible(await self.about())
 
     async def settings(self) -> dict[str, Any]:
-        return await self.request("GET", "/v1/settings")
+        return cast(dict[str, Any], await self.request("GET", "/v1/settings"))
 
     async def namespaces(self) -> list[NamespaceInfo]:
         return [NamespaceInfo.from_dict(item) for item in await self.request("GET", "/v1/namespaces")]
@@ -211,10 +211,10 @@ class AsyncGrafeno(_ClientState, AsyncAccounts, AsyncCluster):
         return [AlgorithmInfo.from_dict(item) for item in await self.request("GET", "/v1/algorithms")]
 
     async def backup(self) -> bytes:
-        return await self.request_raw("GET", "/v1/backup", response_type="bytes")
+        return cast(bytes, await self.request_raw("GET", "/v1/backup", response_type="bytes"))
 
     async def export(self, namespaces: Sequence[str] = ()) -> str:
-        return await self.request_raw("GET", _export_path(namespaces), response_type="text")
+        return cast(str, await self.request_raw("GET", _export_path(namespaces), response_type="text"))
 
     async def import_(self, dump: str | bytes, *, bulk: bool = False) -> DumpStats:
         path = "/v1/import?bulk=true" if bulk else "/v1/import"
@@ -223,9 +223,9 @@ class AsyncGrafeno(_ClientState, AsyncAccounts, AsyncCluster):
         ))
 
     async def export_as(self, namespace: str, format: InterchangeFormat) -> str:
-        return await self.request_raw(
+        return cast(str, await self.request_raw(
             "GET", _interchange_path(namespace, format, "export"), response_type="text",
-        )
+        ))
 
     async def import_as(
         self, namespace: str, format: InterchangeFormat, text: str | bytes,

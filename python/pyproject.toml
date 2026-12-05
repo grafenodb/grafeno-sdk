@@ -6,7 +6,7 @@ build-backend = "hatchling.build"
 name = "grafeno"
 version = "0.1.0"
 description = "Python client for the Grafeno graph database"
-readme = { text = "Grafeno Python SDK", content-type = "text/plain" }
+readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT OR Apache-2.0"
 license-files = ["LICENSE-MIT", "LICENSE-APACHE"]
@@ -37,6 +37,9 @@ packages = ["src/grafeno"]
 [tool.ruff]
 target-version = "py311"
 line-length = 100
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]
 
 [tool.mypy]
 python_version = "3.11"

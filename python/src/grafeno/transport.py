@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 import math
 from collections.abc import Callable, Mapping, Sequence
-from typing import TYPE_CHECKING, Any, Self
+from typing import TYPE_CHECKING, Any, Self, cast
 
 if TYPE_CHECKING:
     import httpx
@@ -201,7 +201,7 @@ class Transport(_TransportState):
                 response.close()
             if not response.is_success:
                 raise _response_error(response)
-            return response
+            return cast("httpx.Response", response)
         raise NetworkError("request to Grafeno failed: " + "; ".join(failures)) from last_error
 
     def _send(
@@ -304,7 +304,7 @@ class AsyncTransport(_TransportState):
                 await response.aclose()
             if not response.is_success:
                 raise _response_error(response)
-            return response
+            return cast("httpx.Response", response)
         raise NetworkError("request to Grafeno failed: " + "; ".join(failures)) from last_error
 
     async def _send(

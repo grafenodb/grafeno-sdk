@@ -153,7 +153,7 @@ class Model:
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> Self:
-        hints = _hints(cls)
+        hints = _hints(cls)  # type: ignore[arg-type]
         kwargs: dict[str, Any] = {}
         known: set[str] = set()
         for f in dataclasses.fields(cls):
@@ -210,8 +210,8 @@ class AboutAuth(Model):
 
 @dataclass(kw_only=True)
 class AboutCluster(Model):
-    id: str
-    group: Any
+    id: int
+    group: int
 
 
 @dataclass(kw_only=True)
@@ -289,14 +289,14 @@ class ReadManyResult(Model):
 
 @dataclass(kw_only=True)
 class Neighbor(Model):
-    node: Node
+    node: Id
     edge: Edge
 
 
 @dataclass(kw_only=True)
 class Path(Model):
-    nodes: list[Node]
-    edges: list[Edge]
+    nodes: list[Id]
+    edges: list[Id]
 
 
 @dataclass(kw_only=True)
@@ -311,7 +311,7 @@ class Page(Model, Generic[T]):
     next: str | None
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any], item_type: Any = Any) -> Self:  # type: ignore[override]
+    def from_dict(cls, data: Mapping[str, Any], item_type: Any = Any) -> Self:
         page = super().from_dict(data)
         if isinstance(page.items, list):
             page.items = [_decode(item_type, i) for i in page.items]

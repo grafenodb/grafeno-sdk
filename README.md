@@ -9,11 +9,12 @@ before using it (`GET /v1/about`).
 | SDK | Folder | Package | Install |
 | --- | --- | --- | --- |
 | TypeScript and JavaScript | [`typescript/`](typescript/README.md) | [`@grafenodb/client`](https://www.npmjs.com/package/@grafenodb/client) | `npm install @grafenodb/client` |
+| Python | [`python/`](python/README.md) | [`grafeno`](https://pypi.org/project/grafeno/) | `pip install grafeno` |
 
 ## How the SDKs are built and released
 
 - **Separate pipelines.** Each SDK has its own workflow in
-  `.github/workflows/`, named after its folder (`typescript.yml`), which runs
+  `.github/workflows/`, named after its folder (`typescript.yml`, `python.yml`), which runs
   only when that folder (or the workflow) changes. Publishing goes through
   one workflow, `publish.yml`, the file the registries trust (trusted
   publishing), with a job per SDK that runs only for that SDK's tags.

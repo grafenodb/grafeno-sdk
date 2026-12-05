@@ -24,7 +24,7 @@ the member list.
 """
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 from .transport import AsyncTransport, Transport
 
@@ -67,7 +67,7 @@ class Cluster(_ClusterView, Transport):
     def cluster(self) -> dict[str, Any]:
         """The cluster as the current member sees it: role, leader, positions
         and voters (owners only). Returned as raw JSON."""
-        return self.request("GET", "/v1/cluster")
+        return cast(dict[str, Any], self.request("GET", "/v1/cluster"))
 
 
 class AsyncCluster(_ClusterView, AsyncTransport):
@@ -76,4 +76,4 @@ class AsyncCluster(_ClusterView, AsyncTransport):
     async def cluster(self) -> dict[str, Any]:
         """The cluster as the current member sees it: role, leader, positions
         and voters (owners only). Returned as raw JSON."""
-        return await self.request("GET", "/v1/cluster")
+        return cast(dict[str, Any], await self.request("GET", "/v1/cluster"))
