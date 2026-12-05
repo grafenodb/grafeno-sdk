@@ -133,6 +133,8 @@ def test_node_ids_are_stable_and_upserts_go_in_batches():
     batches: list[list[dict]] = []
 
     def respond(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/about":
+            return httpx.Response(200, json=_engine(["nodes"]))
         assert request.url.path == "/v1/vault/batch"
         ops = json.loads(request.content)["ops"]
         batches.append(ops)
@@ -177,3 +179,41 @@ def test_value_conditions_speak_the_wire_names():
     assert wire == {"labels": ["Chunk"], "where": {"page": {"gte": 10, "lte": 20}, "lang": {"in": ["es"]}}}
     back = VectorFilter.from_dict(wire)
     assert back.where_["lang"].in_ == ["es"]
+
+
+def _engine(capabilities: list[str]) -> dict:
+    return {
+        "product": "grafeno", "version": "0.8.0", "api": {"version": 1, "supported": [1]},
+        "layout": 22, "capabilities": capabilities,
+        "auth": {"token": True, "accounts": False, "open": False, "password_sign_in": False},
+        "cluster": None,
+    }
+
+
+def test_embeddings_go_as_base64_when_the_engine_takes_them():
+    import base64
+    import struct
+
+    from grafeno import pack_embedding
+
+    assert pack_embedding([1.0, -2.5, 0.25]) == "AACAPwAAIMAAAIA+"
+    assert struct.unpack("<2f", base64.b64decode(pack_embedding([0.5, 2]))) == (0.5, 2.0)
+    for capabilities, packed in ((["nodes", "vectors.base64"], True), (["nodes"], False)):
+        sent: list[dict] = []
+
+        def respond(request: httpx.Request) -> httpx.Response:
+            if request.url.path == "/v1/about":
+                return httpx.Response(200, json=_engine(capabilities))
+            ops = json.loads(request.content)["ops"]
+            sent.extend(op["node"] for op in ops)
+            return httpx.Response(200, json={"results": [{"id": op["node"]["id"]} for op in ops], "refs": {}})
+
+        client = Grafeno(
+            "http://engine", token="t", http_client=httpx.Client(transport=httpx.MockTransport(respond)),
+        )
+        client.namespace("vault").upsert_nodes([
+            {"key": "a", "labels": ["V"], "embedding": [1.0, -2.5, 0.25]},
+            {"key": "b", "labels": ["V"]},
+        ])
+        assert sent[0]["embedding"] == ("AACAPwAAIMAAAIA+" if packed else [1.0, -2.5, 0.25])
+        assert "embedding" not in sent[1]

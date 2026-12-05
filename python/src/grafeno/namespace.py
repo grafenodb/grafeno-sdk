@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import array
+import base64
+import sys
 import uuid
 from collections.abc import AsyncIterable, AsyncIterator, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
@@ -102,11 +105,27 @@ def node_id(key: str) -> str:
     return str(uuid.uuid5(NODE_ID_NAMESPACE, key))
 
 
+def pack_embedding(embedding: Any) -> str:
+    """An embedding as base64 of its little-endian 32-bit floats, which an
+    engine with the `vectors.base64` capability takes in place of a list
+    of numbers: several times faster to write and to read than JSON numbers.
+    Takes a list of numbers or a NumPy array."""
+    if hasattr(embedding, "astype") and hasattr(embedding, "tobytes"):
+        raw = embedding.astype("<f4").tobytes()
+    else:
+        floats = array.array("f", embedding)
+        if sys.byteorder == "big":
+            floats.byteswap()
+        raw = floats.tobytes()
+    return base64.b64encode(raw).decode("ascii")
+
+
 def _upsert_ops(
-    nodes: Iterable[Model | Mapping[str, Any]], batch_size: int,
+    nodes: Iterable[Model | Mapping[str, Any]], batch_size: int, packed: bool = False,
 ) -> Iterator[list[dict[str, Any]]]:
     """`upsert_node` operations, `batch_size` at a time; a node given a
-    `key` and no `id` gets `node_id(key)`."""
+    `key` and no `id` gets `node_id(key)`. With `packed`, embeddings go as
+    base64 (`pack_embedding`)."""
     if batch_size < 1:
         raise ValueError("batch_size must be at least 1")
     ops: list[dict[str, Any]] = []
@@ -117,6 +136,9 @@ def _upsert_ops(
             if key is None:
                 raise ValueError("every node needs an id, or a key to derive one from")
             node["id"] = node_id(str(key))
+        embedding = node.get("embedding")
+        if packed and embedding is not None and not isinstance(embedding, str):
+            node["embedding"] = pack_embedding(embedding)
         ops.append({"op": "upsert_node", "node": node})
         if len(ops) == batch_size:
             yield ops
@@ -452,10 +474,14 @@ class Namespace:
         Each node is `{id, labels, props, text, embedding}`; one with a `key`
         and no `id` gets `node_id(key)`, so loading the same chunks again
         replaces them. A batch that fails writes none of its nodes, and the
-        batches before it stay written.
+        batches before it stay written. Embeddings go as base64 when the
+        engine takes them (`vectors.base64`), as numbers otherwise.
         """
+        if self._client.engine is None:
+            self._client.about()
+        packed = self._client.supports("vectors.base64")
         written = 0
-        for ops in _upsert_ops(nodes, batch_size):
+        for ops in _upsert_ops(nodes, batch_size, packed):
             self.batch(ops)
             written += len(ops)
         return written
@@ -836,8 +862,11 @@ class AsyncNamespace:
             gathered = [item async for item in nodes]
         else:
             gathered = list(nodes)
+        if self._client.engine is None:
+            await self._client.about()
+        packed = self._client.supports("vectors.base64")
         written = 0
-        for ops in _upsert_ops(gathered, batch_size):
+        for ops in _upsert_ops(gathered, batch_size, packed):
             await self.batch(ops)
             written += len(ops)
         return written

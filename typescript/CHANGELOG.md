@@ -15,6 +15,10 @@ for code written for 0.5.1.
   `lte`, `ne`, `in`): vector and full-text searches keep nodes by ranges
   and sets of property values (`{ page: { gte: 10, lte: 20 } }`), on
   engines after 0.7.1.
+- **Added**: `packEmbedding(vector)`: an embedding as base64 of its
+  little-endian 32-bit floats, which engines with `vectors.base64` (after
+  0.7.1) take in a node's `embedding`, `searchVector` and `recall`; much
+  faster to send than numbers in JSON when loading many.
 
 - **Added**: `Namespace.live({ capacity, signal })` (engines with
   `live.traversal`): the nodes and edges reads walk in the namespace, as

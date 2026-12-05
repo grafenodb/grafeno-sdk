@@ -19,6 +19,25 @@ export const CLIENT_VERSION = "0.5.0";
 export const API_VERSIONS: readonly number[] = [1];
 
 /**
+ * An embedding as base64 of its little-endian 32-bit floats, which an engine
+ * with the `vectors.base64` capability takes wherever it takes a list of
+ * numbers (a node's `embedding`, `searchVector`, `recall`): several times
+ * faster to write and to read than numbers in JSON, for large loads.
+ */
+export function packEmbedding(embedding: ArrayLike<number>): string {
+  const bytes = new Uint8Array(embedding.length * 4);
+  const view = new DataView(bytes.buffer);
+  for (let at = 0; at < embedding.length; at++) {
+    view.setFloat32(at * 4, embedding[at], true);
+  }
+  let text = "";
+  for (let at = 0; at < bytes.length; at += 0x8000) {
+    text += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
+  }
+  return btoa(text);
+}
+
+/**
  * What engines from before `GET /v1/about` (0.1.0, phases 1 to 15.2) can
  * do: everything but `settings`.
  */
@@ -337,7 +356,7 @@ export interface NodeInput {
   /** Indexed for full-text search. */
   text?: string;
   /** Indexed for vector search; one dimension per namespace. */
-  embedding?: number[];
+  embedding?: number[] | string;
   /**
    * Indexes its properties should have, made as `CREATE INDEX` would where
    * none gives them yet: `{ title: ["exact", "fulltext"] }`. Taken by
@@ -355,7 +374,7 @@ export interface NodePatch {
   add_labels?: string[];
   remove_labels?: string[];
   text?: string | null;
-  embedding?: number[] | null;
+  embedding?: number[] | string | null;
   /** From 0 to 1. */
   importance?: number;
 }
@@ -510,7 +529,7 @@ export interface Expansion {
 
 export interface RecallInput {
   text?: string;
-  embedding?: number[];
+  embedding?: number[] | string;
   limit?: number;
   labels?: string[];
   candidates?: number;
@@ -2780,7 +2799,7 @@ export class Namespace {
   }
 
   searchVector(
-    embedding: number[],
+    embedding: number[] | string,
     options: number | VectorSearchOptions = 10,
     ef?: number,
   ): Promise<Hit[]> {

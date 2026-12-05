@@ -12,6 +12,10 @@ Initial Python SDK release.
   `gte`, `lt`, `lte`, `ne`, `in_`): searches keep nodes by ranges and sets of
   property values, on engines after 0.7.1. A plain dict works too:
   `filter={"where": {"page": {"gte": 10, "lte": 20}}}`.
+- `upsert_nodes` sends embeddings as base64 of their 32-bit floats to
+  engines with `vectors.base64` (after 0.7.1), as numbers to others:
+  encoding a batch of 1 000 768-dimension vectors gets several times
+  faster. `pack_embedding(vector)` gives that form for other calls.
 
 - Add blocking `Grafeno` and asynchronous `AsyncGrafeno` clients, namespace
   handles, typed dataclass models, and capability negotiation.
