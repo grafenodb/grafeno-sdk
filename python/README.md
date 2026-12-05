@@ -1,4 +1,4 @@
-# grafeno
+# grafenodb
 
 The Python SDK for [Grafeno](https://github.com/grafenodb/grafeno), the
 graph engine for agent memory and knowledge. It speaks the engine's HTTP API
@@ -6,8 +6,11 @@ graph engine for agent memory and knowledge. It speaks the engine's HTTP API
 Python 3.11 and later.
 
 ```bash
-pip install grafeno
+pip install grafenodb
 ```
+
+The package installs as `grafenodb` and imports as `grafeno`:
+`from grafeno import Grafeno`.
 
 ## Quick start
 

@@ -3,7 +3,7 @@ requires = ["hatchling>=1.26"]
 build-backend = "hatchling.build"
 
 [project]
-name = "grafeno"
+name = "grafenodb"
 version = "0.1.0"
 description = "Python client for the Grafeno graph database"
 readme = "README.md"

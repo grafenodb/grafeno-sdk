@@ -9,7 +9,7 @@ before using it (`GET /v1/about`).
 | SDK | Folder | Package | Install |
 | --- | --- | --- | --- |
 | TypeScript and JavaScript | [`typescript/`](typescript/README.md) | [`@grafenodb/client`](https://www.npmjs.com/package/@grafenodb/client) | `npm install @grafenodb/client` |
-| Python | [`python/`](python/README.md) | [`grafeno`](https://pypi.org/project/grafeno/) | `pip install grafeno` |
+| Python | [`python/`](python/README.md) | [`grafenodb`](https://pypi.org/project/grafenodb/) | `pip install grafenodb` |
 
 ## How the SDKs are built and released
 

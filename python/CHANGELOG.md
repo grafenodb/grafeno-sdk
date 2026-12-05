@@ -2,7 +2,8 @@
 
 ## 0.1.0
 
-Initial Python SDK release.
+Initial Python SDK release, published on PyPI as `grafenodb` (the module
+is `grafeno`).
 
 - Add `Namespace.upsert_nodes` (and its async form): many nodes in atomic
   batches, each replacing the node with its id; and `node_id(key)`, a stable
