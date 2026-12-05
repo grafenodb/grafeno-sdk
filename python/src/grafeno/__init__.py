@@ -9,7 +9,7 @@ from . import types as _types
 from .client import API_VERSIONS, CLIENT_VERSION, LEGACY_CAPABILITIES, AsyncGrafeno, Grafeno
 from .config import GrafenoOptions
 from .errors import *  # noqa: F403
-from .namespace import AsyncNamespace, Namespace
+from .namespace import AsyncNamespace, Namespace, node_id
 from .transaction import AsyncTransaction, Transaction
 from .types import *  # noqa: F403
 
@@ -20,6 +20,7 @@ __all__ = [
     "AsyncGrafeno",
     "Namespace",
     "AsyncNamespace",
+    "node_id",
     "Transaction",
     "AsyncTransaction",
     "GrafenoOptions",

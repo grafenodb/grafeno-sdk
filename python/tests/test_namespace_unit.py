@@ -123,3 +123,46 @@ def test_async_namespace_and_transaction() -> None:
         await pool.aclose()
 
     asyncio.run(run())
+
+
+def test_node_ids_are_stable_and_upserts_go_in_batches():
+    from grafeno import node_id
+
+    assert node_id("law/article-4") == node_id("law/article-4")
+    assert node_id("law/article-4") != node_id("law/article-5")
+    batches: list[list[dict]] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/v1/vault/batch"
+        ops = json.loads(request.content)["ops"]
+        batches.append(ops)
+        return httpx.Response(200, json={"results": [{"id": op["node"]["id"]} for op in ops], "refs": {}})
+
+    client = Grafeno(
+        "http://engine", token="t", http_client=httpx.Client(transport=httpx.MockTransport(respond)),
+    )
+    nodes = [{"key": f"chunk-{i}", "labels": ["Chunk"], "text": f"part {i}"} for i in range(5)]
+    nodes.append({"id": "0190f5c2-7a3e-7cde-8f01-00000000000a", "labels": ["Chunk"]})
+    assert client.namespace("vault").upsert_nodes(nodes, batch_size=2) == 6
+    assert [len(ops) for ops in batches] == [2, 2, 2]
+    assert all(op["op"] == "upsert_node" for ops in batches for op in ops)
+    assert batches[0][0]["node"]["id"] == node_id("chunk-0")
+    assert "key" not in batches[0][0]["node"]
+    assert batches[2][1]["node"]["id"] == "0190f5c2-7a3e-7cde-8f01-00000000000a"
+    with pytest.raises(ValueError):
+        client.namespace("vault").upsert_nodes([{"labels": ["Chunk"]}])
+    with pytest.raises(ValueError):
+        client.namespace("vault").upsert_nodes(nodes, batch_size=0)
+
+    async def run_async() -> int:
+        async def chunks():
+            for i in range(3):
+                yield {"key": f"a-{i}", "text": "x"}
+
+        pool = httpx.AsyncClient(transport=httpx.MockTransport(respond))
+        async with AsyncGrafeno("http://engine", token="t", http_client=pool) as async_client:
+            return await async_client.namespace("vault").upsert_nodes(chunks(), batch_size=2)
+
+    batches.clear()
+    assert asyncio.run(run_async()) == 3
+    assert [len(ops) for ops in batches] == [2, 1]

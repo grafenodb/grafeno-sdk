@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
+import uuid
+from collections.abc import AsyncIterable, AsyncIterator, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from typing import Any, TypeVar
 from urllib.parse import quote, urlencode
@@ -86,6 +87,42 @@ def _query(values: Mapping[str, Any]) -> str:
         if value is not UNSET and value is not None
     ]
     return "?" + urlencode(pairs) if pairs else ""
+
+
+#: The UUID namespace of `node_id`: the same key always gives the same id.
+NODE_ID_NAMESPACE = uuid.uuid5(uuid.NAMESPACE_URL, "grafeno:node-id")
+
+
+def node_id(key: str) -> str:
+    """A stable node id for a key of your own (a chunk's id, a URL, a path).
+
+    The same key always gives the same id (a UUID v5), so writing the same
+    record again with `upsert_nodes` replaces it instead of adding another.
+    """
+    return str(uuid.uuid5(NODE_ID_NAMESPACE, key))
+
+
+def _upsert_ops(
+    nodes: Iterable[Model | Mapping[str, Any]], batch_size: int,
+) -> Iterator[list[dict[str, Any]]]:
+    """`upsert_node` operations, `batch_size` at a time; a node given a
+    `key` and no `id` gets `node_id(key)`."""
+    if batch_size < 1:
+        raise ValueError("batch_size must be at least 1")
+    ops: list[dict[str, Any]] = []
+    for item in nodes:
+        node = _payload(item, {})
+        key = node.pop("key", None)
+        if node.get("id") is None:
+            if key is None:
+                raise ValueError("every node needs an id, or a key to derive one from")
+            node["id"] = node_id(str(key))
+        ops.append({"op": "upsert_node", "node": node})
+        if len(ops) == batch_size:
+            yield ops
+            ops = []
+    if ops:
+        yield ops
 
 
 def _payload(value: Model | Mapping[str, Any] | None, kwargs: Mapping[str, Any]) -> dict[str, Any]:
@@ -405,6 +442,23 @@ class Namespace:
 
     def batch(self, ops: Sequence[Model | Mapping[str, Any]]) -> BatchResult:
         return _model(BatchResult, self._call("POST", "/batch", {"ops": list(ops)}))
+
+    def upsert_nodes(
+        self, nodes: Iterable[Model | Mapping[str, Any]], *, batch_size: int = 1000,
+    ) -> int:
+        """Writes many nodes, each replacing the node with its id, in atomic
+        batches of `batch_size`; returns how many were written.
+
+        Each node is `{id, labels, props, text, embedding}`; one with a `key`
+        and no `id` gets `node_id(key)`, so loading the same chunks again
+        replaces them. A batch that fails writes none of its nodes, and the
+        batches before it stay written.
+        """
+        written = 0
+        for ops in _upsert_ops(nodes, batch_size):
+            self.batch(ops)
+            written += len(ops)
+        return written
 
     def begin(
         self, options: BeginOptions | Mapping[str, Any] | None = None, *,
@@ -770,6 +824,23 @@ class AsyncNamespace:
 
     async def batch(self, ops: Sequence[Model | Mapping[str, Any]]) -> BatchResult:
         return _model(BatchResult, await self._call("POST", "/batch", {"ops": list(ops)}))
+
+    async def upsert_nodes(
+        self,
+        nodes: Iterable[Model | Mapping[str, Any]] | AsyncIterable[Model | Mapping[str, Any]],
+        *,
+        batch_size: int = 1000,
+    ) -> int:
+        """`Namespace.upsert_nodes`, awaited; `nodes` may be an async iterable."""
+        if isinstance(nodes, AsyncIterable):
+            gathered = [item async for item in nodes]
+        else:
+            gathered = list(nodes)
+        written = 0
+        for ops in _upsert_ops(gathered, batch_size):
+            await self.batch(ops)
+            written += len(ops)
+        return written
 
     async def begin(
         self, options: BeginOptions | Mapping[str, Any] | None = None, *,

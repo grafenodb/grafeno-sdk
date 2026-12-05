@@ -4,6 +4,11 @@
 
 Initial Python SDK release.
 
+- Add `Namespace.upsert_nodes` (and its async form): many nodes in atomic
+  batches, each replacing the node with its id; and `node_id(key)`, a stable
+  id from a key of your own, so loading the same chunks again replaces them.
+- `Hit.node` is the node's id, as the engine answers (it was typed as a node).
+
 - Add blocking `Grafeno` and asynchronous `AsyncGrafeno` clients, namespace
   handles, typed dataclass models, and capability negotiation.
 - Add account, authentication, session, role, grant, access-key and audit APIs.

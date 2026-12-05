@@ -478,7 +478,10 @@ class Fragment(Model):
 
 @dataclass(kw_only=True)
 class Hit(Model):
-    node: Node
+    """A search result: the node's id, its score, and where a full-text
+    index matched when asked for (`read_many` reads the nodes)."""
+
+    node: Id
     score: float
     fragments: list[Fragment] = UNSET
 

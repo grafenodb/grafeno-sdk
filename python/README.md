@@ -48,6 +48,34 @@ Call `connect()` to read engine information and check API compatibility.
 `supports("audit")` checks the capabilities cached by `about()` or
 `connect()` and performs no network request.
 
+## A vector store for RAG
+
+Chunks go in with `upsert_nodes`: each node is `{id, labels, props, text,
+embedding}`, written in atomic batches. Give a chunk a `key` of your own
+(its document and position, a URL) instead of an `id`: `node_id(key)`
+derives a stable id from it, so loading the same chunks again replaces them
+instead of adding copies.
+
+```python
+from grafeno import Grafeno, node_id
+
+with Grafeno(url="http://127.0.0.1:7810", token="your-token") as client:
+    docs = client.namespace("docs")
+    docs.upsert_nodes(
+        {"key": f"law/article-{n}", "labels": ["Chunk"], "props": {"article": n},
+         "text": text, "embedding": vector}
+        for n, text, vector in chunks
+    )
+
+    hits = docs.search_vector(question_vector, 5, filter={"props": {"article": 4}})
+    texts = [node.text for node in docs.read_many(nodes=[hit.node for hit in hits]).nodes]
+```
+
+`search_vector` walks the namespace's vectors (or a vector index named by
+`index`) keeping only nodes that pass `filter`; a hit is the node's id and
+its score, and `read_many` reads the nodes and their texts in one request.
+`search` runs text, vector or hybrid search, as its `mode` says.
+
 ## Client options
 
 Pass a single URL or a sequence of cluster member URLs. Trailing slashes are
