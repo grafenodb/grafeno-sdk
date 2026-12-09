@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (2026-12-09)
 
 Engrams, on engines with `engrams`.
 

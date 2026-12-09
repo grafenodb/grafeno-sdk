@@ -6,10 +6,11 @@ publish workflow refuses a tag whose version has no section. It speaks the
 engine's HTTP API version 1 and works with every engine release from 0.1.0
 (`connect()` and `supports()` tell what each one can do).
 
-## Unreleased
+## 0.7.0 (2026-12-09)
 
-Engrams from the client. Nothing changes for code written for 0.6.0; the
-new calls need an engine with `engrams`.
+Engrams and the collaboration additions of engine 0.10.0 from the
+client. Nothing changes for code written for 0.6.0; the new calls need
+an engine with `engrams`.
 
 - **Added**: `engrams(node)`, `createEngram(members, {reason,
   strength})`, `completeEngrams(nodes)`, `weakEngrams()`,
@@ -22,6 +23,11 @@ new calls need an engine with `engrams`.
   `engram` signal.
 - **Added**: `touch(ids, {together, task})`: a use toward engrams, and
   toward a task's experience.
+- **Added**: `wait_seconds` on `EventsSyncInput` (engines from 0.10.0):
+  with nothing new, `eventsSync` waits up to that long for it; `ack` on
+  `EventsSync`.
+- **Added**: on a `Refused` with error `none` (a claim without an id),
+  `waiting`, `next_expiry` and `hint`: why nothing could be claimed.
 
 ## 0.6.0 (2026-12-05)
 

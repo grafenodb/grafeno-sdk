@@ -16,7 +16,7 @@ from .types import (
 if TYPE_CHECKING:
     from .namespace import AsyncNamespace, Namespace
 
-CLIENT_VERSION = "0.1.0"
+CLIENT_VERSION = "0.2.0"
 API_VERSIONS = (1,)
 LEGACY_CAPABILITIES = (
     "namespaces", "nodes", "edges", "facts", "search.text", "search.vector",

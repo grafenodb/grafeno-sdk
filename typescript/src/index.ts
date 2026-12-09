@@ -13,7 +13,7 @@
  */
 
 /** This client's version (it has its own, apart from the engine's). */
-export const CLIENT_VERSION = "0.6.0";
+export const CLIENT_VERSION = "0.7.0";
 
 /** The versions of the HTTP API this client speaks. */
 export const API_VERSIONS: readonly number[] = [1];
@@ -1617,6 +1617,14 @@ export interface Trace {
 export interface Refused {
   ok: false;
   error: string;
+  /**
+   * With error `none` (a claim without an id, engines from 0.10.0): the
+   * open tasks, who holds each until when, or what it waits on.
+   */
+  waiting?: { id: string; status: string; owner?: string; expires_at?: string; blocked_by?: string[] }[];
+  /** With error `none`: when the first lease held runs out. */
+  next_expiry?: string;
+  hint?: string;
   [key: string]: unknown;
 }
 
@@ -1696,6 +1704,8 @@ export interface EventsSyncInput {
   room?: string;
   changes?: boolean;
   limit?: number;
+  /** With nothing new, wait up to this long (0–60 s) for it; engines from 0.10.0. */
+  wait_seconds?: number;
 }
 
 export interface EventsSync {
@@ -1703,6 +1713,8 @@ export interface EventsSync {
   changes: { seq: number; type: string; id?: string; v?: number; key?: string; agent?: string; other?: string }[];
   more?: boolean;
   gap?: boolean;
+  /** Without a cursor: which one to hand back once handled. */
+  ack?: string;
   [key: string]: unknown;
 }
 
