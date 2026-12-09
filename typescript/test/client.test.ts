@@ -654,6 +654,41 @@ test("live traversal: a query's walk streams to a watcher, a quiet one does not"
   assert.ok(ended, "aborting ends the stream");
 });
 
+test("engrams: stated, completed, followed by recall, an experience, dissolved", async (t) => {
+  const grafeno = new Grafeno({ url, token });
+  await grafeno.connect();
+  if (!grafeno.supports("engrams")) {
+    t.skip("the engine has no engrams");
+    return;
+  }
+  const memory = grafeno.namespace("engrams");
+  const { refs } = await memory.batch([
+    { op: "create_node", ref: "$a", node: { labels: ["Memory"], text: "Orion outage postmortem" } },
+    { op: "create_node", ref: "$b", node: { labels: ["Memory"], text: "Heron runbook" } },
+    { op: "create_node", ref: "$c", node: { labels: ["Memory"], text: "Basalt dashboard" } },
+  ]);
+  const stated = await memory.createEngram([refs.$a, refs.$b], { reason: "the outage fix" });
+  assert.equal(stated.created, true);
+  assert.equal(stated.engram.origin, "stated");
+  const again = await memory.createEngram([refs.$b, refs.$a]);
+  assert.equal(again.created, false);
+  assert.deepEqual((await memory.engrams(refs.$a)).map((e) => e.id), [stated.engram.id]);
+  const completed = await memory.completeEngrams([refs.$a]);
+  assert.equal(completed[0].node, refs.$b);
+  const recalled = await memory.recall({ text: "Orion", expand: false, engrams: { min_strength: 0.1 } });
+  const brought = recalled.find((r) => r.node.id === refs.$b);
+  assert.ok(brought?.signals.some((s) => s.kind === "engram"), JSON.stringify(recalled));
+  await memory.touch([refs.$a, refs.$c], { task: "fix orion" });
+  const experience = await memory.createExperience("fix orion");
+  assert.equal(experience.engram.origin, "experience");
+  assert.deepEqual([...experience.engram.members].sort(), [refs.$a, refs.$c].sort());
+  const weak = await memory.weakEngrams();
+  assert.ok(Array.isArray(weak.weak) && Array.isArray(weak.stale));
+  assert.deepEqual(await memory.reconsolidateEngrams(), []);
+  await memory.dissolveEngram(stated.engram.id);
+  assert.deepEqual((await memory.engrams(refs.$b)).length, 0);
+});
+
 test("collaboration: profiles, typed task helpers and the events feed", async (t) => {
   const grafeno = new Grafeno({ url, token });
   await grafeno.connect();

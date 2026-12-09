@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+Engrams, on engines with `engrams`.
+
+- Add `engrams(node)`, `create_engram(members, reason=, strength=)`,
+  `complete_engrams(nodes)`, `weak_engrams()`, `reconsolidate_engrams()`,
+  `create_experience(task, members=, checkpoint=)` and
+  `dissolve_engram(id)` on a namespace (and their async forms), with the
+  types `Engram`, `EngramWritten`, `EngramCompletion`, `WeakEngrams` and
+  `EngramReconsolidated`.
+- `engrams` on recall and context (`True` or `EngramRecall`); the members
+  brought carry an `EngramSignal`.
+- `touch(ids, together=, task=)`: a use toward engrams, and toward a
+  task's experience.
+
 ## 0.1.0
 
 Initial Python SDK release, published on PyPI as `grafenodb` (the module

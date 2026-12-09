@@ -69,3 +69,34 @@ def test_a_rag_store_in_a_few_calls(engine_server):
     found = docs.read_many(nodes=[hit.node for hit in hits])
     assert found.nodes[0].text == "Article 4 of the law."
     client.drop_namespace("rag-test")
+
+
+def test_engrams_stated_completed_recalled_and_an_experience(engine_server):
+    client = Grafeno(engine_server.url, token=engine_server.token)
+    client.connect()
+    if not client.supports("engrams"):
+        pytest.skip("the engine has no engrams")
+    memory = client.namespace("engrams-test")
+    a = memory.create_node(labels=["Memory"], text="Orion outage postmortem").id
+    b = memory.create_node(labels=["Memory"], text="Heron runbook").id
+    c = memory.create_node(labels=["Memory"], text="Basalt dashboard").id
+
+    stated = memory.create_engram([a, b], reason="the outage fix")
+    assert stated.created and stated.engram.origin == "stated"
+    assert memory.create_engram([b, a]).created is False
+    assert [e.id for e in memory.engrams(a)] == [stated.engram.id]
+    assert memory.complete_engrams([a])[0].node == b
+
+    recalled = memory.recall(text="Orion", expand=False, engrams={"min_strength": 0.1})
+    brought = next(r for r in recalled if r.node.id == b)
+    assert any(getattr(s, "kind", None) == "engram" for s in brought.signals)
+
+    memory.touch([a, c], task="fix orion")
+    experience = memory.create_experience("fix orion")
+    assert experience.engram.origin == "experience"
+    assert sorted(experience.engram.members) == sorted([a, c])
+    weak = memory.weak_engrams()
+    assert isinstance(weak.stale, list)
+    assert memory.reconsolidate_engrams() == []
+    memory.dissolve_engram(stated.engram.id)
+    assert memory.engrams(b) == []

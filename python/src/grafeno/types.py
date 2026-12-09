@@ -578,6 +578,15 @@ class Ranking(Model):
 
 
 @dataclass(kw_only=True)
+class EngramRecall(Model):
+    """How a recall follows engrams (engine 0.10.0)."""
+
+    seeds: int = UNSET
+    min_strength: float = UNSET
+    max_members: int = UNSET
+
+
+@dataclass(kw_only=True)
 class RecallInput(Model):
     text: str = UNSET
     embedding: list[float] = UNSET
@@ -588,6 +597,7 @@ class RecallInput(Model):
     include_archived: bool = UNSET
     ranking: bool | Ranking = UNSET
     touch: bool = UNSET
+    engrams: bool | EngramRecall = UNSET
     index: str = UNSET
     vector_index: str = UNSET
     mode: SearchMode = UNSET
@@ -632,7 +642,19 @@ class MemorySignal(Model):
     kind: Literal["memory"] = "memory"
 
 
-Signal: TypeAlias = TextSignal | VectorSignal | GraphSignal | MemorySignal
+@dataclass(kw_only=True)
+class EngramSignal(Model):
+    """Brought back by ``seed``, a fellow member of ``engram`` (engine 0.10.0)."""
+
+    _tag: ClassVar[str | None] = "kind"
+    _tags: ClassVar[tuple[str, ...]] = ("engram",)
+    engram: Id
+    seed: Id
+    strength: float
+    kind: Literal["engram"] = "engram"
+
+
+Signal: TypeAlias = TextSignal | VectorSignal | GraphSignal | MemorySignal | EngramSignal
 
 
 @dataclass(kw_only=True)
@@ -1171,6 +1193,71 @@ class WeakMemory(Model):
 
 
 @dataclass(kw_only=True)
+class Engram(Model):
+    """A group of memories used together (engine 0.10.0)."""
+
+    id: Id
+    members: list[Id]
+    strength: float
+    effective: float
+    activations: int
+    last_activation: str
+    origin: Literal["coactivation", "stated", "consolidation", "experience"]
+    reason: str = UNSET
+
+
+@dataclass(kw_only=True)
+class EngramWritten(Model):
+    """An engram stated, or the one with the same members activated (``created`` false)."""
+
+    engram: Engram
+    created: bool
+
+
+@dataclass(kw_only=True)
+class EngramCompletion(Model):
+    node: Id
+    score: float
+    engrams: list[Id]
+
+
+@dataclass(kw_only=True)
+class WeakEngram(Model):
+    engram: Engram
+    weakness: Literal["faded", "few_members"]
+
+
+@dataclass(kw_only=True)
+class EngramOverlap(Model):
+    a: Engram
+    b: Engram
+    overlap: float
+
+
+@dataclass(kw_only=True)
+class StaleEngram(Model):
+    engram: Id
+    node: Id
+    change: dict[str, Any]
+    """``{"kind": "replaced", "by": id}``, ``{"kind": "obsolete"}`` or ``{"kind": "wrong"}``."""
+
+
+@dataclass(kw_only=True)
+class WeakEngrams(Model):
+    weak: list[WeakEngram]
+    overlapping: list[EngramOverlap]
+    stale: list[StaleEngram]
+
+
+@dataclass(kw_only=True)
+class EngramReconsolidated(Model):
+    engram: Id
+    node: Id
+    change: dict[str, Any]
+    dissolved: bool
+
+
+@dataclass(kw_only=True)
 class ConsolidationGroup(Model):
     entity: Any
     memories: list[Any]
@@ -1539,6 +1626,16 @@ __all__ = [
     "Occurrence",
     "ReviewItem",
     "WeakMemory",
+    "Engram",
+    "EngramCompletion",
+    "EngramOverlap",
+    "EngramReconsolidated",
+    "EngramRecall",
+    "EngramSignal",
+    "EngramWritten",
+    "StaleEngram",
+    "WeakEngram",
+    "WeakEngrams",
     "ConsolidationGroup",
     "SummaryInput",
     "Grant",

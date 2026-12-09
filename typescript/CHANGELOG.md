@@ -6,6 +6,23 @@ publish workflow refuses a tag whose version has no section. It speaks the
 engine's HTTP API version 1 and works with every engine release from 0.1.0
 (`connect()` and `supports()` tell what each one can do).
 
+## Unreleased
+
+Engrams from the client. Nothing changes for code written for 0.6.0; the
+new calls need an engine with `engrams`.
+
+- **Added**: `engrams(node)`, `createEngram(members, {reason,
+  strength})`, `completeEngrams(nodes)`, `weakEngrams()`,
+  `reconsolidateEngrams()`, `createExperience(task, {members,
+  checkpoint})` and `dissolveEngram(id)` on a namespace, with the types
+  `Engram`, `EngramWritten`, `EngramCompletion`, `WeakEngrams`,
+  `EngramReconsolidated` and `EngramChange`.
+- **Added**: `engrams` on `RecallInput` (and so on `context`): `true` or
+  `{seeds, min_strength, max_members}`; the members brought carry an
+  `engram` signal.
+- **Added**: `touch(ids, {together, task})`: a use toward engrams, and
+  toward a task's experience.
+
 ## 0.6.0 (2026-12-05)
 
 Live traversal, collaborative memory and the vector store of engine

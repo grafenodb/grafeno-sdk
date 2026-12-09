@@ -82,6 +82,27 @@ A hit is the node's id and its score, and `read_many` reads the nodes and
 their texts in one request.
 `search` runs text, vector or hybrid search, as its `mode` says.
 
+## Engrams
+
+On engines with `engrams`, groups of memories used together: stated,
+learned from use, or formed from a task finished and checked.
+
+```python
+memory = client.namespace("team")
+memory.create_engram([incident, runbook], reason="the outage fix")
+memory.engrams(incident)                    # strongest first
+memory.complete_engrams([incident])         # the rest of the pattern
+memory.recall(text="outage", engrams=True)  # members right after each match
+memory.touch([incident, dashboard], task="fix orion")
+memory.create_experience("fix orion", checkpoint=checkpoint)
+memory.weak_engrams()                       # weak, overlapping, stale
+memory.reconsolidate_engrams()
+```
+
+The palace's associative tools (`palace_associate`, `palace_walk` with
+`engrams`, `palace_enter` with `decisions`, `experiences`, `associated`)
+go through `call_tool`.
+
 ## Client options
 
 Pass a single URL or a sequence of cluster member URLs. Trailing slashes are

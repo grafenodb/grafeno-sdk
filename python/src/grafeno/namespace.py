@@ -66,6 +66,11 @@ from .types import (
     TransactionInfo,
     VectorSearchOptions,
     WeakMemory,
+    Engram,
+    EngramCompletion,
+    EngramReconsolidated,
+    EngramWritten,
+    WeakEngrams,
 )
 
 __all__ = ["Namespace", "AsyncNamespace"]
@@ -159,6 +164,11 @@ def _payload(value: Model | Mapping[str, Any] | None, kwargs: Mapping[str, Any])
     else:
         raise TypeError("input must be a Grafeno model or a mapping")
     return {key: item for key, item in source.items() if item is not UNSET}
+
+
+def _drop(values: Mapping[str, Any]) -> dict[str, Any]:
+    """The values that were given."""
+    return {key: value for key, value in values.items() if value is not UNSET}
 
 
 def _model(cls: type[T], data: Any) -> T:
@@ -591,8 +601,52 @@ class Namespace:
             {"mentions": list(mentions), "default_label": default_label},
         ))
 
-    def touch(self, ids: Sequence[str]) -> None:
-        self._call("POST", "/touch", {"ids": list(ids)})
+    def touch(
+        self, ids: Sequence[str], *, together: Any = UNSET, task: Any = UNSET,
+    ) -> None:
+        """An access to each node; with ``together`` a use toward engrams, with
+        ``task`` toward that task's experience (engine 0.10.0)."""
+        self._call("POST", "/touch", _drop({"ids": list(ids), "together": together, "task": task}))
+
+    def engrams(self, node: str) -> list[Engram]:
+        """A node's engrams, strongest first."""
+        return _models(Engram, self._call("GET", "/engrams" + _query({"node": node})))
+
+    def create_engram(
+        self, members: Sequence[str], *, reason: Any = UNSET, strength: Any = UNSET,
+    ) -> EngramWritten:
+        return _model(EngramWritten, self._call("POST", "/engrams", _drop(
+            {"members": list(members), "reason": reason, "strength": strength},
+        )))
+
+    def complete_engrams(
+        self, nodes: Sequence[str], *, min_strength: Any = UNSET, limit: Any = UNSET,
+    ) -> list[EngramCompletion]:
+        return _models(EngramCompletion, self._call("POST", "/engrams/complete", _drop(
+            {"nodes": list(nodes), "min_strength": min_strength, "limit": limit},
+        )))
+
+    def weak_engrams(self, *, threshold: Any = UNSET, limit: Any = UNSET) -> WeakEngrams:
+        return _model(WeakEngrams, self._call(
+            "GET", "/engrams/weak" + _query({"threshold": threshold, "limit": limit}),
+        ))
+
+    def reconsolidate_engrams(self, *, limit: Any = UNSET) -> list[EngramReconsolidated]:
+        data = self._call("POST", "/engrams/reconsolidate" + _query({"limit": limit}))
+        return _models(EngramReconsolidated, data["reconsolidated"])
+
+    def create_experience(
+        self, task: str, *, members: Sequence[str] | Any = UNSET, checkpoint: Any = UNSET,
+    ) -> EngramWritten:
+        """A task finished and checked: what was touched with its ``task`` and
+        ``members`` become an experience engram."""
+        listed = list(members) if members is not UNSET else UNSET
+        return _model(EngramWritten, self._call("POST", "/experiences", _drop(
+            {"task": task, "members": listed, "checkpoint": checkpoint},
+        )))
+
+    def dissolve_engram(self, id: str) -> None:
+        self._call("DELETE", f"/engrams/{_segment(id)}")
 
     def weak(self, **options: Any) -> list[WeakMemory]:
         return _models(WeakMemory, self._call("GET", "/weak" + _query(options)))
@@ -976,8 +1030,52 @@ class AsyncNamespace:
             {"mentions": list(mentions), "default_label": default_label},
         ))
 
-    async def touch(self, ids: Sequence[str]) -> None:
-        await self._call("POST", "/touch", {"ids": list(ids)})
+    async def touch(
+        self, ids: Sequence[str], *, together: Any = UNSET, task: Any = UNSET,
+    ) -> None:
+        """An access to each node; with ``together`` a use toward engrams, with
+        ``task`` toward that task's experience (engine 0.10.0)."""
+        await self._call("POST", "/touch", _drop({"ids": list(ids), "together": together, "task": task}))
+
+    async def engrams(self, node: str) -> list[Engram]:
+        """A node's engrams, strongest first."""
+        return _models(Engram, await self._call("GET", "/engrams" + _query({"node": node})))
+
+    async def create_engram(
+        self, members: Sequence[str], *, reason: Any = UNSET, strength: Any = UNSET,
+    ) -> EngramWritten:
+        return _model(EngramWritten, await self._call("POST", "/engrams", _drop(
+            {"members": list(members), "reason": reason, "strength": strength},
+        )))
+
+    async def complete_engrams(
+        self, nodes: Sequence[str], *, min_strength: Any = UNSET, limit: Any = UNSET,
+    ) -> list[EngramCompletion]:
+        return _models(EngramCompletion, await self._call("POST", "/engrams/complete", _drop(
+            {"nodes": list(nodes), "min_strength": min_strength, "limit": limit},
+        )))
+
+    async def weak_engrams(self, *, threshold: Any = UNSET, limit: Any = UNSET) -> WeakEngrams:
+        return _model(WeakEngrams, await self._call(
+            "GET", "/engrams/weak" + _query({"threshold": threshold, "limit": limit}),
+        ))
+
+    async def reconsolidate_engrams(self, *, limit: Any = UNSET) -> list[EngramReconsolidated]:
+        data = await self._call("POST", "/engrams/reconsolidate" + _query({"limit": limit}))
+        return _models(EngramReconsolidated, data["reconsolidated"])
+
+    async def create_experience(
+        self, task: str, *, members: Sequence[str] | Any = UNSET, checkpoint: Any = UNSET,
+    ) -> EngramWritten:
+        """A task finished and checked: what was touched with its ``task`` and
+        ``members`` become an experience engram."""
+        listed = list(members) if members is not UNSET else UNSET
+        return _model(EngramWritten, await self._call("POST", "/experiences", _drop(
+            {"task": task, "members": listed, "checkpoint": checkpoint},
+        )))
+
+    async def dissolve_engram(self, id: str) -> None:
+        await self._call("DELETE", f"/engrams/{_segment(id)}")
 
     async def weak(self, **options: Any) -> list[WeakMemory]:
         return _models(WeakMemory, await self._call("GET", "/weak" + _query(options)))

@@ -272,6 +272,30 @@ A client created with `quiet: true` (or a query with `{ quiet: true }`)
 is left out of the stream: a viewer reading the names of what it draws
 does not watch itself.
 
+## Engrams
+
+On engines with `engrams`, groups of memories used together: stated by
+an agent, learned from use (when the engine learns), or formed from a
+task finished and checked. They fade without use and follow what is
+known (a replaced member gives its place to the newer memory).
+
+```ts
+const memory = client.namespace("team");
+await memory.createEngram([incident, runbook], { reason: "the outage fix" });
+await memory.engrams(incident);                       // strongest first
+await memory.completeEngrams([incident]);             // the rest of the pattern
+await memory.recall({ text: "outage", engrams: true }); // members right after each match
+await memory.touch([incident, dashboard], { task: "fix orion" });
+await memory.createExperience("fix orion", { checkpoint });
+await memory.weakEngrams();                           // {weak, overlapping, stale}
+await memory.reconsolidateEngrams();
+await memory.dissolveEngram(id);
+```
+
+The palace's associative tools (`palace_associate`, `palace_walk` with
+`engrams`, `palace_enter` with `decisions`, `experiences` and
+`associated`) go through `callTool`.
+
 ## Collaboration
 
 On engines with `collaboration`, agents share one memory through tools;

@@ -565,6 +565,77 @@ export interface RecallInput {
   room?: string;
   /** Relations from the palace's memories that still count as in it: 1 by default (engine 0.7.1). */
   around?: number;
+  /**
+   * Also bring the matches' engrams (memories used together) right after
+   * them, each with an `engram` signal: `true`, or the options (engine 0.10.0).
+   */
+  engrams?: boolean | EngramRecallOptions;
+}
+
+/** How a recall follows engrams (engine 0.10.0). */
+export interface EngramRecallOptions {
+  /** How many of the best matches bring their engrams: 3 by default. */
+  seeds?: number;
+  /** Engrams weaker than this (decayed to now) are not followed: 0.3 by default. */
+  min_strength?: number;
+  /** Members brought per engram: 2 by default. */
+  max_members?: number;
+}
+
+/** How an engram came to be. */
+export type EngramOrigin = "coactivation" | "stated" | "consolidation" | "experience";
+
+/** A group of memories used together (engine 0.10.0). */
+export interface Engram {
+  id: Id;
+  /** Sorted, without duplicates. */
+  members: Id[];
+  /** The strength at `last_activation` (0 to 1). */
+  strength: number;
+  /** `strength` decayed until the read. */
+  effective: number;
+  activations: number;
+  last_activation: string;
+  origin: EngramOrigin;
+  /** Why it was stated, or the task of an experience. */
+  reason?: string;
+}
+
+/** An engram stated, or the one with the same members activated instead (`created: false`). */
+export interface EngramWritten {
+  engram: Engram;
+  created: boolean;
+}
+
+/** A memory engrams bring back from some others. */
+export interface EngramCompletion {
+  node: Id;
+  /** Over the engrams holding it: how many of the nodes each holds times its strength. */
+  score: number;
+  /** The engrams that brought it, strongest first. */
+  engrams: Id[];
+}
+
+/** How a member's knowledge changed. */
+export type EngramChange = { kind: "replaced"; by: Id } | { kind: "obsolete" } | { kind: "wrong" };
+
+/** Engrams to clean up; nothing is changed by reading them. */
+export interface WeakEngrams {
+  /** Faded below the threshold, or with fewer than two live members. */
+  weak: { engram: Engram; weakness: "faded" | "few_members" }[];
+  /** Pairs sharing most of their members. */
+  overlapping: { a: Engram; b: Engram; overlap: number }[];
+  /** Members replaced, archived or found wrong by a change that did not reconsolidate. */
+  stale: { engram: Id; node: Id; change: EngramChange }[];
+}
+
+/** One engram changed by reconsolidation. */
+export interface EngramReconsolidated {
+  engram: Id;
+  node: Id;
+  change: EngramChange;
+  /** Left with fewer than two members, it was deleted. */
+  dissolved: boolean;
 }
 
 export interface Ranking {
@@ -579,7 +650,9 @@ export type Signal =
   | { kind: "graph"; seed: Id; hops: number }
   | { kind: "memory"; importance: number; recency: number }
   /** Replaced by these memories (`supersedes`): its score was multiplied by `weight`. */
-  | { kind: "superseded"; by: Id[]; weight: number };
+  | { kind: "superseded"; by: Id[]; weight: number }
+  /** Brought back by `seed`, a fellow member of `engram` of that strength (engine 0.10.0). */
+  | { kind: "engram"; engram: Id; seed: Id; strength: number };
 
 export interface Recalled {
   node: Node;
@@ -3069,9 +3142,56 @@ export class Namespace {
     return this.#call("POST", `/nodes/${encodeURIComponent(id)}/mentions`, { mentions, default_label: defaultLabel });
   }
 
-  /** Records an access to each node now. */
-  async touch(ids: Id[]): Promise<void> {
-    await this.#call("POST", "/touch", { ids });
+  /**
+   * Records an access to each node now. With `together`, and engram
+   * learning on in the engine, the nodes count as used together; with
+   * `task`, the use counts toward that task's experience (engine 0.10.0).
+   */
+  async touch(ids: Id[], options: { together?: boolean; task?: string } = {}): Promise<void> {
+    await this.#call("POST", "/touch", { ids, ...options });
+  }
+
+  /** A node's engrams, strongest first (engine 0.10.0). */
+  engrams(node: Id): Promise<Engram[]> {
+    return this.#call("GET", `/engrams${queryString({ node })}`);
+  }
+
+  /** States that some memories belong together; the same members again activate their engram. */
+  createEngram(members: Id[], options: { reason?: string; strength?: number } = {}): Promise<EngramWritten> {
+    return this.#call("POST", "/engrams", { members, ...options });
+  }
+
+  /** The rest of the engrams some nodes share, best first. */
+  completeEngrams(nodes: Id[], options: { min_strength?: number; limit?: number } = {}): Promise<EngramCompletion[]> {
+    return this.#call("POST", "/engrams/complete", { nodes, ...options });
+  }
+
+  /** Engrams that faded, overlap, or hold members whose knowledge changed. */
+  weakEngrams(options: { threshold?: number; limit?: number } = {}): Promise<WeakEngrams> {
+    return this.#call("GET", `/engrams/weak${queryString(options)}`);
+  }
+
+  /** Updates the engrams whose members were replaced, archived or found wrong. */
+  async reconsolidateEngrams(options: { limit?: number } = {}): Promise<EngramReconsolidated[]> {
+    const result = await this.#call<{ reconsolidated: EngramReconsolidated[] }>(
+      "POST",
+      `/engrams/reconsolidate${queryString(options)}`,
+    );
+    return result.reconsolidated;
+  }
+
+  /**
+   * A task finished and was checked: the memories touched with its `task`
+   * (most used first, up to 12) and `members` become an experience engram,
+   * with `checkpoint` beside it.
+   */
+  createExperience(task: string, options: { members?: Id[]; checkpoint?: Id } = {}): Promise<EngramWritten> {
+    return this.#call("POST", "/experiences", { task, ...options });
+  }
+
+  /** Deletes an engram; its memories stay. */
+  async dissolveEngram(id: Id): Promise<void> {
+    await this.#call("DELETE", `/engrams/${encodeURIComponent(id)}`);
   }
 
   /** Memories whose strength fell below the threshold, weakest first. */
